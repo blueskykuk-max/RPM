@@ -10,6 +10,12 @@ import {
   verifyPayload,
 } from '@/lib/server-auth';
 import {
+  dbCreateApplication,
+  dbGetJobById,
+  dbListApplicationsByJob,
+  isCloudDbEnabled,
+} from '@/lib/vercel-db';
+import {
   APPLICATIONS_COOKIE,
   getAllVercelJobs,
   StoredVercelApplication,
@@ -24,6 +30,10 @@ export async function GET(
     return errorResponse('UNAUTHORIZED', '로그인이 필요합니다.', 401);
   }
   const { jobId } = await context.params;
+  if (isCloudDbEnabled()) {
+    const applicants = await dbListApplicationsByJob(jobId);
+    return okResponse(applicants);
+  }
   let list: StoredVercelApplication[] = [];
   const rawCookie = req.cookies.get(APPLICATIONS_COOKIE)?.value;
   if (rawCookie) {
@@ -62,12 +72,31 @@ export async function POST(
   }
 
   const { jobId } = await context.params;
+  const body = (await req.json().catch(() => null)) as { message?: string } | null;
+
+  if (isCloudDbEnabled()) {
+    const dbJob = await dbGetJobById(jobId);
+    if (!dbJob) {
+      return errorResponse('JOB_NOT_FOUND', '구인정보를 찾을 수 없습니다.', 404);
+    }
+    const created = await dbCreateApplication({
+      id: createNewUserId(),
+      jobPostId: jobId,
+      workerId: user.id,
+      workerName: user.name,
+      workerPhone: user.phoneNumber,
+      message: body?.message ?? null,
+    });
+    if (!created) {
+      return errorResponse('ALREADY_APPLIED', '이미 지원한 구인 공고입니다.', 409);
+    }
+    return okResponse(created, 201);
+  }
+
   const job = getAllVercelJobs(req).find((j) => j.id === jobId);
   if (!job) {
     return errorResponse('JOB_NOT_FOUND', '구인정보를 찾을 수 없습니다.', 404);
   }
-
-  const body = (await req.json().catch(() => null)) as { message?: string } | null;
 
   let list: StoredVercelApplication[] = [];
   const rawCookie = req.cookies.get(APPLICATIONS_COOKIE)?.value;

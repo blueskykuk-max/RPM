@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { dbFindUserByPhone, isCloudDbEnabled } from '@/lib/vercel-db';
 import {
   errorResponse,
   issueAuthTokens,
@@ -18,7 +19,10 @@ export async function POST(req: NextRequest) {
   const password = body?.password ?? '';
 
   const users = readUsersFromRequest(req);
-  const user = users.find((u) => u.phoneNumber === phoneNumber);
+  let user = users.find((u) => u.phoneNumber === phoneNumber);
+  if (!user && isCloudDbEnabled()) {
+    user = (await dbFindUserByPhone(phoneNumber)) ?? undefined;
+  }
 
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return errorResponse(

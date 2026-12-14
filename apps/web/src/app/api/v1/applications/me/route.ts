@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { errorResponse, getAuthenticatedUser, okResponse, verifyPayload } from '@/lib/server-auth';
+import { dbListApplicationsByWorker, isCloudDbEnabled } from '@/lib/vercel-db';
 import {
   APPLICATIONS_COOKIE,
   StoredVercelApplication,
@@ -13,6 +14,10 @@ export async function GET(req: NextRequest) {
   }
 
   const statusFilter = req.nextUrl.searchParams.get('status') || '';
+  if (isCloudDbEnabled()) {
+    const mine = await dbListApplicationsByWorker(user.id, statusFilter || undefined);
+    return okResponse(mine);
+  }
   let list: StoredVercelApplication[] = [];
   const rawCookie = req.cookies.get(APPLICATIONS_COOKIE)?.value;
   if (rawCookie) {

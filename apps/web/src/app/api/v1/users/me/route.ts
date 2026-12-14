@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { UserRole } from '@rpm/shared';
+import { dbFindUserById, dbUpsertUser, isCloudDbEnabled } from '@/lib/vercel-db';
 import {
   errorResponse,
   getAuthenticatedUser,
@@ -13,6 +14,10 @@ export async function GET(req: NextRequest) {
   const user = getAuthenticatedUser(req);
   if (!user) {
     return errorResponse('UNAUTHORIZED', '로그인이 필요합니다.', 401);
+  }
+  if (isCloudDbEnabled()) {
+    const dbUser = await dbFindUserById(user.id);
+    if (dbUser) return okResponse(sanitizeUser(dbUser));
   }
   return okResponse(sanitizeUser(user));
 }
@@ -48,6 +53,11 @@ export async function PATCH(req: NextRequest) {
     users[idx] = target;
   } else {
     users.push(target);
+  }
+
+  if (isCloudDbEnabled()) {
+    const saved = await dbUpsertUser(target);
+    return okResponse(sanitizeUser(saved));
   }
 
   const res = okResponse(sanitizeUser(target));

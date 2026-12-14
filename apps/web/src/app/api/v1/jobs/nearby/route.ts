@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { okResponse } from '@/lib/server-auth';
+import { dbListOpenJobs, isCloudDbEnabled } from '@/lib/vercel-db';
 import { getAllVercelJobs, haversineKm } from '@/lib/vercel-jobs-store';
 
 export async function GET(req: NextRequest) {
@@ -12,7 +13,8 @@ export async function GET(req: NextRequest) {
   const mealProvided = sp.get('mealProvided') === 'true';
   const sort = sp.get('sort') || 'distance';
 
-  let items = getAllVercelJobs(req).map((job) => ({
+  const sourceJobs = isCloudDbEnabled() ? await dbListOpenJobs() : getAllVercelJobs(req);
+  let items = sourceJobs.map((job) => ({
     ...job,
     distanceKm: haversineKm(latitude, longitude, job.location.latitude, job.location.longitude),
   })).filter((job) => job.distanceKm <= radius);

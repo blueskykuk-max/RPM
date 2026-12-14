@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { okResponse } from '@/lib/server-auth';
+import { dbListOpenJobs, isCloudDbEnabled } from '@/lib/vercel-db';
 import { getAllVercelJobs, haversineKm } from '@/lib/vercel-jobs-store';
 
 export async function GET(req: NextRequest) {
@@ -8,7 +9,8 @@ export async function GET(req: NextRequest) {
   const longitude = Number(sp.get('longitude') ?? 127.0276);
   const radius = Number(sp.get('radius') ?? 5);
 
-  const items = getAllVercelJobs(req).map((job) => ({
+  const sourceJobs = isCloudDbEnabled() ? await dbListOpenJobs() : getAllVercelJobs(req);
+  const items = sourceJobs.map((job) => ({
     ...job,
     distanceKm: haversineKm(latitude, longitude, job.location.latitude, job.location.longitude),
   })).filter((job) => job.distanceKm <= radius);

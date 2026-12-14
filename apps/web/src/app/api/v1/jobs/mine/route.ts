@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { ApplicationStatus } from '@rpm/shared';
 import { errorResponse, getAuthenticatedUser, okResponse, verifyPayload } from '@/lib/server-auth';
+import { dbListJobsByEmployer, isCloudDbEnabled } from '@/lib/vercel-db';
 import {
   APPLICATIONS_COOKIE,
   readCustomJobsFromRequest,
@@ -11,6 +12,11 @@ export async function GET(req: NextRequest) {
   const user = getAuthenticatedUser(req);
   if (!user) {
     return errorResponse('UNAUTHORIZED', '로그인이 필요합니다.', 401);
+  }
+
+  if (isCloudDbEnabled()) {
+    const mine = await dbListJobsByEmployer(user.id);
+    return okResponse({ items: mine, total: mine.length, page: 1, size: 20 });
   }
 
   let apps: StoredVercelApplication[] = [];

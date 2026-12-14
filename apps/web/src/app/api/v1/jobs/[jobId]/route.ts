@@ -2,6 +2,11 @@ import { NextRequest } from 'next/server';
 import { JobPostStatus, WageType } from '@rpm/shared';
 import { errorResponse, getAuthenticatedUser, okResponse } from '@/lib/server-auth';
 import {
+  dbGetJobById,
+  dbUpdateJob,
+  isCloudDbEnabled,
+} from '@/lib/vercel-db';
+import {
   findVercelCategory,
   readCustomJobsFromRequest,
   VERCEL_SAMPLE_JOBS,
@@ -13,6 +18,18 @@ export async function GET(
   context: { params: Promise<{ jobId: string }> },
 ) {
   const { jobId } = await context.params;
+  if (isCloudDbEnabled()) {
+    const dbJob = await dbGetJobById(jobId);
+    if (!dbJob) {
+      return errorResponse('JOB_NOT_FOUND', '구인정보를 찾을 수 없습니다.', 404);
+    }
+    return okResponse({
+      ...dbJob,
+      employer: { id: dbJob.employerId, name: dbJob.employerName },
+      requirements: [],
+      _count: { applications: 0, selections: 0 },
+    });
+  }
   const custom = readCustomJobsFromRequest(req).find((j) => j.id === jobId);
   if (custom) {
     return okResponse({
@@ -49,11 +66,14 @@ export async function PATCH(
   }
 
   const { jobId } = await context.params;
-  const jobs = readCustomJobsFromRequest(req);
-  const idx = jobs.findIndex((j) => j.id === jobId && j.employerId === user.id);
-  if (idx < 0) {
+  const jobs = isCloudDbEnabled() ? [] : readCustomJobsFromRequest(req);
+  const current = isCloudDbEnabled()
+    ? await dbGetJobById(jobId)
+    : jobs.find((j) => j.id === jobId && j.employerId === user.id) ?? null;
+  if (!current || current.employerId !== user.id) {
     return errorResponse('JOB_NOT_FOUND', '수정할 구인정보를 찾을 수 없습니다.', 404);
   }
+  const idx = jobs.findIndex((j) => j.id === jobId);
 
   const body = (await req.json().catch(() => null)) as {
     title?: string;
@@ -74,7 +94,6 @@ export async function PATCH(
     location?: { address?: string; detailAddress?: string; latitude?: number; longitude?: number };
   } | null;
 
-  const current = jobs[idx];
   const nextCategory = body?.categoryId ? findVercelCategory(body.categoryId) : current.category;
   const updated = {
     ...current,
@@ -103,6 +122,11 @@ export async function PATCH(
         }
       : current.location,
   };
+
+  if (isCloudDbEnabled()) {
+    const saved = await dbUpdateJob(updated);
+    return okResponse(saved);
+  }
 
   jobs[idx] = updated;
   const res = okResponse(updated);

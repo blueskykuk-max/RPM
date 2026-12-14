@@ -7,6 +7,11 @@ import {
   okResponse,
 } from '@/lib/server-auth';
 import {
+  dbCreateJob,
+  dbListOpenJobs,
+  isCloudDbEnabled,
+} from '@/lib/vercel-db';
+import {
   findVercelCategory,
   getAllVercelJobs,
   readCustomJobsFromRequest,
@@ -15,7 +20,7 @@ import {
 } from '@/lib/vercel-jobs-store';
 
 export async function GET(req: NextRequest) {
-  const items = getAllVercelJobs(req);
+  const items = isCloudDbEnabled() ? await dbListOpenJobs() : getAllVercelJobs(req);
   return okResponse({ items, total: items.length, page: 1, size: 20 });
 }
 
@@ -110,6 +115,11 @@ export async function POST(req: NextRequest) {
     },
     createdAt: new Date().toISOString(),
   };
+
+  if (isCloudDbEnabled()) {
+    const saved = await dbCreateJob(created);
+    return okResponse(saved, 201);
+  }
 
   const existing = readCustomJobsFromRequest(req);
   existing.unshift(created);

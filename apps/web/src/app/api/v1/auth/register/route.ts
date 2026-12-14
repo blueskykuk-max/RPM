@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { UserRole } from '@rpm/shared';
+import { dbFindUserByPhone, dbUpsertUser, isCloudDbEnabled } from '@/lib/vercel-db';
 import {
   createNewUserId,
   errorResponse,
@@ -61,6 +62,35 @@ export async function POST(req: NextRequest) {
   }
   if (name.length < 2) {
     return errorResponse('INVALID_NAME', '이름은 2자 이상이어야 합니다.', 400);
+  }
+
+  if (isCloudDbEnabled()) {
+    const existing = await dbFindUserByPhone(phoneNumber);
+    if (existing) {
+      return errorResponse('PHONE_ALREADY_EXISTS', '이미 가입된 휴대폰 번호입니다.', 409);
+    }
+    const uniqueRoles = Array.from(new Set(roles));
+    const newUser: StoredVercelUser = {
+      id: createNewUserId(),
+      phoneNumber,
+      name,
+      passwordHash: hashPassword(password),
+      status: 'ACTIVE',
+      activeRole: uniqueRoles[0] ?? UserRole.WORKER,
+      roles: uniqueRoles,
+      isVerified: true,
+      createdAt: new Date().toISOString(),
+    };
+    const saved = await dbUpsertUser(newUser);
+    const tokens = issueAuthTokens(saved);
+    return okResponse(
+      {
+        user: sanitizeUser(saved),
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      },
+      201,
+    );
   }
 
   const users = readUsersFromRequest(req);
