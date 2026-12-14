@@ -10,6 +10,9 @@ export function getApiBaseUrl(): string {
     if (isPrivateLan) {
       return `http://${host}:4000/api/v1`;
     }
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+    }
   }
   return process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 }
@@ -87,6 +90,7 @@ async function refreshAccessToken(): Promise<string | null> {
       try {
         const res = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
         });
@@ -135,12 +139,13 @@ export async function apiRequest<T>(
   try {
     res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...rest,
+      credentials: 'include',
       headers: buildHeaders(initialToken),
     });
   } catch {
     throw new ApiError(
       'API_UNREACHABLE',
-      `API 서버(${getApiBaseUrl()})에 연결할 수 없습니다. 로컬 개발 환경은 http://localhost:3000 에서 이용해 주세요.`,
+      `API 서버(${getApiBaseUrl()})에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.`,
       0,
     );
   }
@@ -150,6 +155,7 @@ export async function apiRequest<T>(
     if (newToken) {
       res = await fetch(`${getApiBaseUrl()}${path}`, {
         ...rest,
+        credentials: 'include',
         headers: buildHeaders(newToken),
       });
     }
