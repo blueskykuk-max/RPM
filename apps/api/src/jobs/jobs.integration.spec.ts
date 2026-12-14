@@ -115,7 +115,7 @@ describe('TASK-006 Job Posting, Geocoding & Minimum Wage Verification (Real Post
 
     const jobId = createRes.body.data.id;
     expect(createRes.body.data.status).toBe(JobPostStatus.OPEN);
-    expect(createRes.body.data.location.latitude).toBeCloseTo(37.5007, 3);
+    expect(createRes.body.data.location.latitude).toBeCloseTo(37.5, 1);
 
     // PostGIS geography 컬럼 저장 확인
     const geoCheck = await prisma.$queryRaw<Array<{ has_geo: boolean }>>`

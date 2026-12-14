@@ -64,6 +64,7 @@ interface NaverMapViewProps {
   selectedJobId: string | null;
   onSelectJob: (jobId: string) => void;
   loading?: boolean;
+  heightClassName?: string;
 }
 
 const NAVER_MAP_KEY = process.env.NEXT_PUBLIC_NAVER_MAP_CLIENT_ID ?? '';
@@ -85,6 +86,7 @@ export function NaverMapView({
   selectedJobId,
   onSelectJob,
   loading,
+  heightClassName = 'h-[calc(100vh-235px)] min-h-[460px] max-h-[680px]',
 }: NaverMapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<InstanceType<NonNullable<Window['naver']>['maps']['Map']> | null>(null);
@@ -206,7 +208,7 @@ export function NaverMapView({
   // 네이버 지도 키가 설정되어 있고 인증 오류가 없을 때 실제 네이버 지도 렌더링
   if (NAVER_MAP_KEY && !authError) {
     return (
-      <div className="relative h-72 rounded-2xl border border-slate-200 overflow-hidden bg-slate-100">
+      <div className={`relative ${heightClassName} rounded-2xl border border-slate-200 overflow-hidden bg-slate-100`}>
         <div ref={containerRef} className="w-full h-full" />
         {(loading || !sdkReady) && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center text-xs text-slate-600 pointer-events-none">
@@ -237,7 +239,7 @@ export function NaverMapView({
           : 'apps/web/.env.local 에 NEXT_PUBLIC_NAVER_MAP_CLIENT_ID 값을 추가하고 재기동하면 실제 네이버 지도가 표시됩니다. (현재는 미리보기 지도로 표시 중)'}
       </div>
 
-      <div className="relative h-72 rounded-2xl border border-slate-200 bg-gradient-to-br from-sky-50 via-blue-50/40 to-emerald-50/40 overflow-hidden">
+      <div className={`relative ${heightClassName} rounded-2xl border border-slate-200 bg-gradient-to-br from-sky-50 via-blue-50/40 to-emerald-50/40 overflow-hidden`}>
         <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full border-2 border-dashed border-blue-400/60 bg-blue-200/10 pointer-events-none" />
         <div
           title="검색 기준 위치"
