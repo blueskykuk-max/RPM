@@ -9,6 +9,7 @@ apps/**/.env
 apps/**/.env.local
 apps/api/storage
 coverage
+*.tsbuildinfo
 *.log
 .DS_Store
 Thumbs.db
