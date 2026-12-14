@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock, Phone, ShieldCheck, X } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
-import { ApiError, apiRequest, AuthUser } from '@/lib/api-client';
+import { ApiError, apiRequest, AuthUser, getApiBaseUrl } from '@/lib/api-client';
 
 type SocialProvider = 'kakao' | 'naver' | 'google';
 
@@ -43,11 +43,29 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // 소셜 로그인 인증 모달 상태
+  // 소셜 로그인 인증 모달 상태 (OAuth 키 미설정 시 개발용 폴백)
+  const [oauthProviders, setOauthProviders] = useState<
+    Record<SocialProvider, { configured: boolean; callbackUrl: string }>
+  >({
+    kakao: { configured: false, callbackUrl: '' },
+    naver: { configured: false, callbackUrl: '' },
+    google: { configured: false, callbackUrl: '' },
+  });
   const [socialModal, setSocialModal] = useState<SocialProvider | null>(null);
   const [socialEmail, setSocialEmail] = useState('');
   const [socialName, setSocialName] = useState('');
   const [socialLoading, setSocialLoading] = useState(false);
+
+  useEffect(() => {
+    apiRequest<Record<SocialProvider, { configured: boolean; callbackUrl: string }>>(
+      '/auth/oauth/providers',
+      { auth: 'none' },
+    )
+      .then((data) => setOauthProviders(data))
+      .catch(() => {
+        // ignore network error on initial check
+      });
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,8 +93,15 @@ export default function LoginPage() {
     }
   };
 
-  const openSocialModal = (provider: SocialProvider) => {
+  const handleSocialClick = (provider: SocialProvider) => {
     setError(null);
+    if (oauthProviders[provider]?.configured) {
+      const apiBase = getApiBaseUrl().replace(/\/+$/, '');
+      const frontendOrigin = window.location.origin;
+      window.location.href = `${apiBase}/auth/oauth/${provider}/authorize?frontendOrigin=${encodeURIComponent(frontendOrigin)}`;
+      return;
+    }
+
     setSocialModal(provider);
     setSocialEmail(PROVIDER_META[provider].defaultEmail);
     setSocialName(PROVIDER_META[provider].defaultName);
@@ -224,24 +249,33 @@ export default function LoginPage() {
           <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
-              onClick={() => openSocialModal('kakao')}
-              className="h-11 rounded-xl bg-[#FEE500] hover:brightness-95 text-[#191919] text-xs font-bold shadow-xs transition-all"
+              onClick={() => handleSocialClick('kakao')}
+              className="h-11 rounded-xl bg-[#FEE500] hover:brightness-95 text-[#191919] text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
             >
-              카카오
+              <span>카카오</span>
+              {oauthProviders.kakao.configured && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" title="실서비스 OAuth 연결됨" />
+              )}
             </button>
             <button
               type="button"
-              onClick={() => openSocialModal('naver')}
-              className="h-11 rounded-xl bg-[#03C75A] hover:brightness-95 text-white text-xs font-bold shadow-xs transition-all"
+              onClick={() => handleSocialClick('naver')}
+              className="h-11 rounded-xl bg-[#03C75A] hover:brightness-95 text-white text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
             >
-              네이버
+              <span>네이버</span>
+              {oauthProviders.naver.configured && (
+                <span className="w-1.5 h-1.5 rounded-full bg-white" title="실서비스 OAuth 연결됨" />
+              )}
             </button>
             <button
               type="button"
-              onClick={() => openSocialModal('google')}
-              className="h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all"
+              onClick={() => handleSocialClick('google')}
+              className="h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
             >
-              Google
+              <span>Google</span>
+              {oauthProviders.google.configured && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="실서비스 OAuth 연결됨" />
+              )}
             </button>
           </div>
           <p className="text-center text-[11px] text-slate-400">

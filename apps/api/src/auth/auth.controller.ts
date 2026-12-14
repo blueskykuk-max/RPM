@@ -1,19 +1,23 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Post,
+  Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import {
   CompleteSocialRegistrationDto,
   LoginDto,
+  OAuthExchangeDto,
   RefreshTokenDto,
   RegisterDto,
   SendOtpDto,
@@ -79,6 +83,64 @@ export class AuthController {
     return this.authService.logout(req.user!.id, req.user!.sessionId);
   }
 
+  @Get('oauth/providers')
+  @ApiOperation({ summary: '실서비스 OAuth 제공자(카카오/네이버/Google) 설정 상태 및 콜백 URL 조회' })
+  getOAuthProviders(@Req() req: Request) {
+    const apiOrigin = this.extractApiOrigin(req);
+    return this.authService.getOAuthProvidersStatus(apiOrigin);
+  }
+
+  @Get('oauth/:provider/authorize')
+  @ApiOperation({ summary: '실서비스 OAuth 2.0 인가 페이지로 리다이렉트 (카카오/네이버/Google)' })
+  async oauthAuthorize(
+    @Param('provider') provider: string,
+    @Query('frontendOrigin') frontendOrigin: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const apiOrigin = this.extractApiOrigin(req);
+    const { authorizeUrl } = await this.authService.createOAuthAuthorizeRedirect(
+      provider,
+      frontendOrigin,
+      apiOrigin,
+    );
+    return res.redirect(302, authorizeUrl);
+  }
+
+  @Get('oauth/:provider/callback')
+  @ApiOperation({ summary: '실서비스 OAuth 2.0 콜백 수신 및 프론트엔드 일회성 코드 리다이렉트' })
+  async oauthCallback(
+    @Param('provider') provider: string,
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
+    @Query('error_description') errorDescription: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const apiOrigin = this.extractApiOrigin(req);
+    const { redirectUrl } = await this.authService.handleOAuthCallback({
+      provider,
+      code,
+      state,
+      error,
+      errorDescription,
+      apiOrigin,
+      meta: {
+        userAgent: req.headers['user-agent'],
+        ipAddress: req.ip,
+      },
+    });
+    return res.redirect(302, redirectUrl);
+  }
+
+  @Post('oauth/exchange')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'OAuth 콜백 1회성 교환 코드로 로그인 세션 또는 휴대폰 인증 토큰 수신' })
+  exchangeOAuthCode(@Body() dto: OAuthExchangeDto) {
+    return this.authService.exchangeOAuthCode(dto.exchangeCode);
+  }
+
   @Post('social/complete-registration')
   @ApiOperation({ summary: '소셜 회원가입 완료 (휴대폰 본인인증 OTP 토큰 필수)' })
   completeSocialRegistration(@Body() dto: CompleteSocialRegistrationDto, @Req() req: Request) {
@@ -90,7 +152,7 @@ export class AuthController {
 
   @Post('social/:provider')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: '간편 소셜 로그인 (기존 회원 즉시 로그인 / 신규 회원 휴대폰 인증 유도)' })
+  @ApiOperation({ summary: '간편 소셜 로그인 (개발용 모달 / 기존 회원 즉시 로그인 / 신규 회원 휴대폰 인증 유도)' })
   socialLogin(
     @Param('provider') provider: string,
     @Body() dto: SocialLoginStubDto,
@@ -100,5 +162,17 @@ export class AuthController {
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
     });
+  }
+
+  private extractApiOrigin(req: Request): string {
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const proto = Array.isArray(protoHeader)
+      ? protoHeader[0]
+      : (protoHeader || req.protocol || 'http').split(',')[0].trim();
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    if (host) {
+      return `${proto}://${Array.isArray(host) ? host[0] : host}`;
+    }
+    return process.env.API_PUBLIC_URL || `http://localhost:${process.env.API_PORT || '4000'}`;
   }
 }

@@ -8,6 +8,7 @@ import { AuthService } from './auth.service';
 import { AccountStatusGuard } from './guards/account-status.guard';
 import { AdminJwtAuthGuard } from './guards/admin-jwt-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { OAuthProviderService } from './providers/oauth.provider';
 import {
   MockVerificationProvider,
   VERIFICATION_PROVIDER,
@@ -23,6 +24,7 @@ import {
   controllers: [AuthController, AdminAuthController, UsersController],
   providers: [
     AuthService,
+    OAuthProviderService,
     JwtAuthGuard,
     AccountStatusGuard,
     AdminJwtAuthGuard,

@@ -105,4 +105,84 @@ describe('Social Login with Mandatory Phone OTP Verification (Real PostgreSQL)',
     expect(secondSocial.body.data.requiresPhoneVerification).toBe(false);
     expect(secondSocial.body.data.accessToken).toBeDefined();
   });
+
+  it('executes full OAuth 2.0 authorize -> callback -> one-time exchange flow for Kakao', async () => {
+    const prevClientId = process.env.KAKAO_CLIENT_ID;
+    process.env.KAKAO_CLIENT_ID = 'test-kakao-client-id';
+
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('kauth.kakao.com/oauth/token')) {
+        return new Response(JSON.stringify({ access_token: 'mock-kakao-access-token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('kapi.kakao.com/v2/user/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 9988776655,
+            kakao_account: {
+              email: 'realoauth@kakao.com',
+              profile: { nickname: '실제카카오유저' },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return originalFetch(input);
+    }) as typeof fetch;
+
+    try {
+      // 1. OAuth 설정 상태 조회 -> kakao configured === true
+      const providersRes = await request(app.getHttpServer())
+        .get('/api/v1/auth/oauth/providers')
+        .expect(200);
+      expect(providersRes.body.data.kakao.configured).toBe(true);
+      expect(providersRes.body.data.kakao.callbackUrl).toContain('/api/v1/auth/oauth/kakao/callback');
+
+      // 2. OAuth authorize -> 302 카카오 공식 인가 URL로 리다이렉트
+      const authRes = await request(app.getHttpServer())
+        .get('/api/v1/auth/oauth/kakao/authorize?frontendOrigin=http://localhost:3000')
+        .expect(302);
+      const location = authRes.headers.location as string;
+      expect(location).toContain('https://kauth.kakao.com/oauth/authorize?');
+      const state = new URL(location).searchParams.get('state');
+      expect(state).toBeTruthy();
+
+      // 3. OAuth callback -> 302 프론트엔드 콜백 URL(exchangeCode 포함)로 리다이렉트
+      const cbRes = await request(app.getHttpServer())
+        .get(`/api/v1/auth/oauth/kakao/callback?code=real-auth-code&state=${state}`)
+        .expect(302);
+      const cbLocation = cbRes.headers.location as string;
+      expect(cbLocation).toContain('http://localhost:3000/auth/oauth/callback?exchangeCode=');
+      const exchangeCode = new URL(cbLocation).searchParams.get('exchangeCode');
+      expect(exchangeCode).toBeTruthy();
+
+      // 4. 1회성 exchangeCode 교환 -> 신규 회원이므로 NEEDS_PHONE_VERIFICATION 반환
+      const exchangeRes = await request(app.getHttpServer())
+        .post('/api/v1/auth/oauth/exchange')
+        .send({ exchangeCode })
+        .expect(200);
+      expect(exchangeRes.body.data.status).toBe('NEEDS_PHONE_VERIFICATION');
+      expect(exchangeRes.body.data.provider).toBe('kakao');
+      expect(exchangeRes.body.data.profile.name).toBe('실제카카오유저');
+      expect(exchangeRes.body.data.socialSignupToken).toBeTruthy();
+
+      // 5. 동일 exchangeCode 재사용 시 400 차단 (1회성 검증)
+      const replayRes = await request(app.getHttpServer())
+        .post('/api/v1/auth/oauth/exchange')
+        .send({ exchangeCode })
+        .expect(400);
+      expect(replayRes.body.error.code).toBe('INVALID_OAUTH_EXCHANGE_CODE');
+    } finally {
+      global.fetch = originalFetch;
+      if (prevClientId === undefined) {
+        delete process.env.KAKAO_CLIENT_ID;
+      } else {
+        process.env.KAKAO_CLIENT_ID = prevClientId;
+      }
+    }
+  });
 });

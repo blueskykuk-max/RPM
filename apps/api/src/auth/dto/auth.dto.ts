@@ -200,3 +200,10 @@ export class CompleteSocialRegistrationDto {
   @Type(() => RegisterConsentsDto)
   consents: RegisterConsentsDto;
 }
+
+export class OAuthExchangeDto {
+  @ApiProperty({ description: 'OAuth 콜백에서 전달받은 1회성 교환 코드' })
+  @IsString()
+  @IsNotEmpty({ message: 'OAuth 교환 코드가 필요합니다.' })
+  exchangeCode: string;
+}

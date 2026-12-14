@@ -23,6 +23,11 @@ import {
   VerifyOtpDto,
 } from './dto/auth.dto';
 import {
+  OAuthProviderName,
+  OAuthProviderService,
+  OAuthUserProfile,
+} from './providers/oauth.provider';
+import {
   VERIFICATION_PROVIDER,
   VerificationProvider,
 } from './providers/verification.provider';
@@ -37,6 +42,7 @@ export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
     private readonly redis: RedisService,
+    private readonly oauthProvider: OAuthProviderService,
     @Inject(VERIFICATION_PROVIDER) private readonly verificationProvider: VerificationProvider,
     @Inject(AUTH_REPOSITORY) private readonly authRepo: AuthRepository,
   ) {}
@@ -350,13 +356,213 @@ export class AuthService {
     };
   }
 
+  getOAuthProvidersStatus(apiOrigin?: string) {
+    return this.oauthProvider.getProvidersStatus(apiOrigin);
+  }
+
+  private resolveSafeFrontendOrigin(candidate?: string): string {
+    const defaultOrigin = (process.env.WEB_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    if (!candidate) {
+      return defaultOrigin;
+    }
+
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return defaultOrigin;
+      }
+      const allowedHosts = new Set<string>([
+        'localhost',
+        '127.0.0.1',
+        'rpm-web-blueskykuk-6771.vercel.app',
+      ]);
+      try {
+        allowedHosts.add(new URL(defaultOrigin).hostname);
+      } catch {
+        // ignore invalid default WEB_URL
+      }
+      const isPrivateLan =
+        /^192\.168\.\d{1,3}\.\d{1,3}$/.test(parsed.hostname) ||
+        /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(parsed.hostname) ||
+        /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(parsed.hostname);
+
+      if (allowedHosts.has(parsed.hostname) || isPrivateLan) {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+
+    return defaultOrigin;
+  }
+
+  async createOAuthAuthorizeRedirect(
+    provider: string,
+    frontendOrigin?: string,
+    apiOrigin?: string,
+  ): Promise<{ authorizeUrl: string; state: string }> {
+    if (!this.oauthProvider.isSupportedProvider(provider)) {
+      throw new BadRequestException({
+        code: 'UNSUPPORTED_SOCIAL_PROVIDER',
+        message: `지원하지 않는 소셜 로그인 제공자입니다: ${provider}`,
+      });
+    }
+
+    const state = randomBytes(24).toString('hex');
+    const safeOrigin = this.resolveSafeFrontendOrigin(frontendOrigin);
+    await this.redis.set(
+      `oauth:state:${state}`,
+      JSON.stringify({ provider, frontendOrigin: safeOrigin }),
+      600,
+    );
+
+    const authorizeUrl = this.oauthProvider.buildAuthorizeUrl(provider, state, apiOrigin);
+    return { authorizeUrl, state };
+  }
+
+  async handleOAuthCallback(params: {
+    provider: string;
+    code?: string;
+    state?: string;
+    error?: string;
+    errorDescription?: string;
+    apiOrigin?: string;
+    meta?: { userAgent?: string; ipAddress?: string };
+  }): Promise<{ redirectUrl: string }> {
+    const fallbackOrigin = this.resolveSafeFrontendOrigin();
+
+    if (!this.oauthProvider.isSupportedProvider(params.provider)) {
+      return {
+        redirectUrl: `${fallbackOrigin}/auth/oauth/callback?error=${encodeURIComponent('지원하지 않는 소셜 제공자입니다.')}`,
+      };
+    }
+
+    let frontendOrigin = fallbackOrigin;
+    if (params.state) {
+      const rawState = await this.redis.get(`oauth:state:${params.state}`);
+      if (rawState) {
+        try {
+          const parsed = JSON.parse(rawState) as {
+            provider: OAuthProviderName;
+            frontendOrigin: string;
+          };
+          frontendOrigin = this.resolveSafeFrontendOrigin(parsed.frontendOrigin);
+          if (parsed.provider !== params.provider) {
+            return {
+              redirectUrl: `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent('OAuth state 검증에 실패했습니다.')}`,
+            };
+          }
+        } catch {
+          // fallback
+        }
+        await this.redis.del(`oauth:state:${params.state}`);
+      } else {
+        return {
+          redirectUrl: `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent('OAuth 인증 세션(state)이 만료되었거나 유효하지 않습니다.')}`,
+        };
+      }
+    } else {
+      return {
+        redirectUrl: `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent('필수 OAuth state 값이 누락되었습니다.')}`,
+      };
+    }
+
+    if (params.error || !params.code) {
+      const msg = params.errorDescription || params.error || '소셜 로그인이 취소되었습니다.';
+      return {
+        redirectUrl: `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent(msg)}`,
+      };
+    }
+
+    try {
+      const profile = await this.oauthProvider.exchangeCodeForProfile(
+        params.provider,
+        params.code,
+        params.state,
+        params.apiOrigin,
+      );
+
+      const loginPayload = await this.resolveSocialProfileLogin(profile, params.meta);
+      const exchangeCode = randomBytes(24).toString('hex');
+      await this.redis.set(
+        `oauth:exchange:${exchangeCode}`,
+        JSON.stringify(loginPayload),
+        60,
+      );
+
+      return {
+        redirectUrl: `${frontendOrigin}/auth/oauth/callback?exchangeCode=${encodeURIComponent(exchangeCode)}`,
+      };
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : '소셜 계정 인증 처리 중 오류가 발생했습니다.';
+      return {
+        redirectUrl: `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent(msg)}`,
+      };
+    }
+  }
+
+  async exchangeOAuthCode(exchangeCode: string) {
+    const raw = await this.redis.get(`oauth:exchange:${exchangeCode}`);
+    if (!raw) {
+      throw new BadRequestException({
+        code: 'INVALID_OAUTH_EXCHANGE_CODE',
+        message: 'OAuth 인증 코드가 만료되었거나 이미 사용되었습니다. 다시 로그인해 주세요.',
+      });
+    }
+    await this.redis.del(`oauth:exchange:${exchangeCode}`);
+    return JSON.parse(raw);
+  }
+
+  private async resolveSocialProfileLogin(
+    profile: OAuthUserProfile,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ) {
+    const existing = await this.authRepo.findUserBySocial(profile.provider, profile.socialId);
+    if (existing && existing.status !== UserStatus.WITHDRAWN) {
+      const tokens = await this.issueTokens(existing, meta);
+      return {
+        status: 'LOGGED_IN',
+        provider: profile.provider,
+        requiresPhoneVerification: false,
+        user: this.sanitizeUser(existing),
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      };
+    }
+
+    // 신규 소셜 회원: PRD 3.1에 따라 반드시 휴대폰 본인인증 완료 후 가입 허용
+    const socialSignupToken = randomBytes(24).toString('hex');
+    await this.redis.set(
+      `social:signup:${socialSignupToken}`,
+      JSON.stringify({
+        provider: profile.provider,
+        socialId: profile.socialId,
+        name: profile.name,
+        email: profile.email,
+      }),
+      600,
+    );
+
+    return {
+      status: 'NEEDS_PHONE_VERIFICATION',
+      provider: profile.provider,
+      requiresPhoneVerification: true,
+      socialSignupToken,
+      profile: {
+        name: profile.name,
+        email: profile.email,
+      },
+      message: '소셜 계정 인증이 완료되었습니다. 거래 기능 이용을 위해 휴대폰 본인인증을 완료해 주세요.',
+    };
+  }
+
   async socialLogin(
     provider: string,
     dto: SocialLoginStubDto,
     meta?: { userAgent?: string; ipAddress?: string },
   ) {
-    const supported = ['kakao', 'naver', 'google'];
-    if (!supported.includes(provider)) {
+    if (!this.oauthProvider.isSupportedProvider(provider)) {
       throw new BadRequestException({
         code: 'UNSUPPORTED_SOCIAL_PROVIDER',
         message: `지원하지 않는 소셜 로그인 제공자입니다: ${provider}`,
@@ -371,38 +577,15 @@ export class AuthService {
       (provider === 'kakao' ? '카카오회원' : provider === 'naver' ? '네이버회원' : '구글회원');
     const profileEmail = dto.mockProfile?.email ?? `${socialId}@${provider}.local`;
 
-    const existing = await this.authRepo.findUserBySocial(provider, socialId);
-    if (existing && existing.status !== UserStatus.WITHDRAWN) {
-      const tokens = await this.issueTokens(existing, meta);
-      return {
-        status: 'LOGGED_IN',
+    return this.resolveSocialProfileLogin(
+      {
         provider,
-        requiresPhoneVerification: false,
-        user: this.sanitizeUser(existing),
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-      };
-    }
-
-    // 신규 소셜 회원: PRD 3.1에 따라 반드시 휴대폰 본인인증 완료 후 가입 허용
-    const socialSignupToken = randomBytes(24).toString('hex');
-    await this.redis.set(
-      `social:signup:${socialSignupToken}`,
-      JSON.stringify({ provider, socialId, name: profileName, email: profileEmail }),
-      600,
-    );
-
-    return {
-      status: 'NEEDS_PHONE_VERIFICATION',
-      provider,
-      requiresPhoneVerification: true,
-      socialSignupToken,
-      profile: {
+        socialId,
         name: profileName,
         email: profileEmail,
       },
-      message: '소셜 계정 인증이 완료되었습니다. 거래 기능 이용을 위해 휴대폰 본인인증을 완료해 주세요.',
-    };
+      meta,
+    );
   }
 
   async completeSocialRegistration(
