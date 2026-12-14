@@ -37,9 +37,12 @@ export default function AdminJobsPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold text-slate-900">구인정보 관리</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold text-slate-900">구인정보 관리</h2>
+        <span className="text-[11px] text-slate-400 md:hidden">← 좌우 스크롤 →</span>
+      </div>
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-        <table className="w-full text-xs text-left">
+        <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
             <tr>
               <th className="p-3">제목</th>

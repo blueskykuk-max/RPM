@@ -61,46 +61,62 @@ export default function AdminDashboardPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {cards.map((stat) => {
           const Icon = stat.icon;
           return (
-            <div key={stat.label} className="rpm-card p-5 flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
-                <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">{stat.value}</p>
+            <div key={stat.label} className="rpm-card p-3.5 sm:p-5 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{stat.label}</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1.5 sm:mt-2 tabular-nums">{stat.value}</p>
               </div>
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${stat.tint}`}>
-                <Icon className="w-5 h-5" />
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${stat.tint}`}>
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
             </div>
           );
         })}
       </div>
 
-      <section className="rpm-card p-6 space-y-4">
-        <h3 className="text-sm font-extrabold text-slate-900">최근 관리자 작업 감사 로그 (admin_logs)</h3>
+      <section className="rpm-card p-4 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-slate-900">최근 관리자 작업 감사 로그 (admin_logs)</h3>
+          <span className="text-[11px] text-slate-400 md:hidden">← 좌우 스크롤 →</span>
+        </div>
         {!data?.recentLogs.length ? (
           <p className="text-xs text-slate-400 py-4">기록된 관리자 작업 로그가 없습니다.</p>
         ) : (
-          <div className="divide-y divide-slate-100 text-xs">
-            {data.recentLogs.map((log) => (
-              <div key={log.id} className="py-3 flex items-center justify-between gap-4">
-                <div>
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-bold text-slate-800">
-                    {log.action}
-                  </span>
-                  <span className="text-slate-500 ml-2">
-                    {log.targetType} {log.targetId ? `#${log.targetId.slice(0, 8)}` : ''}
-                  </span>
-                  {log.reason && <p className="text-slate-600 mt-1">사유: {log.reason}</p>}
-                </div>
-                <div className="text-right text-slate-400 shrink-0 tabular-nums">
-                  <p className="font-semibold text-slate-700">{log.adminUser.name}</p>
-                  <p>{new Date(log.createdAt).toLocaleString('ko-KR')}</p>
-                </div>
-              </div>
-            ))}
+          <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+            <table className="w-full text-xs text-left whitespace-nowrap">
+              <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-2.5 px-3">작업</th>
+                  <th className="py-2.5 px-3">대상</th>
+                  <th className="py-2.5 px-3">사유</th>
+                  <th className="py-2.5 px-3">관리자</th>
+                  <th className="py-2.5 px-3">일시</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.recentLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-bold text-slate-800">
+                        {log.action}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      {log.targetType} {log.targetId ? `#${log.targetId.slice(0, 8)}` : ''}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">{log.reason ?? '-'}</td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-700">{log.adminUser.name}</td>
+                    <td className="py-2.5 px-3 text-slate-400 tabular-nums">
+                      {new Date(log.createdAt).toLocaleString('ko-KR')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

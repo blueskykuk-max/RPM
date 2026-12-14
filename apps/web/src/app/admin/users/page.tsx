@@ -46,20 +46,23 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold text-slate-900">회원 관리</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold text-slate-900">회원 관리</h2>
+          <span className="text-[11px] text-slate-400 md:hidden">← 좌우 스크롤 →</span>
+        </div>
         <div className="flex gap-2">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="이름 또는 휴대폰 검색"
-            className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs"
+            className="flex-1 sm:flex-none h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs"
           />
           <button
             type="button"
             onClick={() => load()}
-            className="px-3 h-9 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+            className="px-3 h-9 rounded-lg bg-slate-900 text-white text-xs font-semibold shrink-0"
           >
             검색
           </button>
@@ -67,7 +70,7 @@ export default function AdminUsersPage() {
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-        <table className="w-full text-xs text-left">
+        <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
             <tr>
               <th className="p-3">이름</th>

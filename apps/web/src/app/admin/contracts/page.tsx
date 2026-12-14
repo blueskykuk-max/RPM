@@ -41,17 +41,20 @@ export default function AdminContractsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">계약 관리</h2>
-        <p className="text-xs text-slate-500 mt-1">
-          계약서 상세 열람 시 열람 사유 입력 및 관리자 감사 로그(admin_logs) 기록이 필수입니다.
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">계약 관리</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            계약서 상세 열람 시 열람 사유 입력 및 관리자 감사 로그(admin_logs) 기록이 필수입니다.
+          </p>
+        </div>
+        <span className="text-[11px] text-slate-400 md:hidden shrink-0 mt-1">← 좌우 스크롤 →</span>
       </div>
 
       {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-xs">{error}</div>}
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-        <table className="w-full text-xs text-left">
+        <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
             <tr>
               <th className="p-3">계약번호</th>

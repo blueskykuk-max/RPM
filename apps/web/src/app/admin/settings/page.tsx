@@ -42,29 +42,42 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold text-slate-900">운영 정책 (최저임금 / 계약서 템플릿)</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-bold text-slate-900">운영 정책 (최저임금 / 계약서 템플릿)</h2>
+        <span className="text-[11px] text-slate-400 md:hidden shrink-0">← 좌우 스크롤 →</span>
+      </div>
       {notice && <div className="p-3 rounded-lg bg-emerald-50 text-emerald-700 text-xs">{notice}</div>}
-      <div className="space-y-3">
-        {settings.map((s) => (
-          <div key={s.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-mono font-bold text-slate-900">{s.key}</p>
-                {s.description && <p className="text-slate-500">{s.description}</p>}
-              </div>
-              <button
-                type="button"
-                onClick={() => editSetting(s)}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold"
-              >
-                수정
-              </button>
-            </div>
-            <pre className="bg-slate-50 p-3 rounded-lg overflow-x-auto text-[11px]">
-              {JSON.stringify(s.value, null, 2)}
-            </pre>
-          </div>
-        ))}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+        <table className="w-full text-xs text-left whitespace-nowrap">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+            <tr>
+              <th className="p-3">정책 키</th>
+              <th className="p-3">설명</th>
+              <th className="p-3">설정 값 (JSON)</th>
+              <th className="p-3">관리</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {settings.map((s) => (
+              <tr key={s.id}>
+                <td className="p-3 font-mono font-bold text-slate-900">{s.key}</td>
+                <td className="p-3 text-slate-600">{s.description ?? '-'}</td>
+                <td className="p-3 font-mono text-[11px] text-slate-700">
+                  {JSON.stringify(s.value)}
+                </td>
+                <td className="p-3">
+                  <button
+                    type="button"
+                    onClick={() => editSetting(s)}
+                    className="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold"
+                  >
+                    수정
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
