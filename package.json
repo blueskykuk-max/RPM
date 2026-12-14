@@ -1,0 +1,24 @@
+{
+  "name": "rpm-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RPM (Right Person Matching) - 일용직 직거래 구인·구직 플랫폼",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @rpm/api dev",
+    "dev:web": "pnpm --filter @rpm/web dev",
+    "build": "pnpm --filter @rpm/shared build && pnpm --filter @rpm/api build && pnpm --filter @rpm/web build",
+    "test": "pnpm --filter @rpm/shared test && pnpm --filter @rpm/api test && pnpm --filter @rpm/web test",
+    "lint": "pnpm -r lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "db:generate": "pnpm --filter @rpm/api db:generate",
+    "db:migrate": "pnpm --filter @rpm/api db:migrate",
+    "db:seed": "pnpm --filter @rpm/api db:seed",
+    "infra:up": "docker-compose up -d",
+    "infra:down": "docker-compose down"
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3"
+  }
+}

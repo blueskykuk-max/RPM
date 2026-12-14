@@ -1,0 +1,30 @@
+name: RPM CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Generate Prisma Client
+        run: pnpm --filter @rpm/api db:generate
+        env:
+          DATABASE_URL: postgresql://rpm_user:rpm_password@localhost:5432/rpm_db?schema=public
+      - name: Build shared, API, and Web
+        run: pnpm --filter @rpm/shared build && pnpm --filter @rpm/api build && pnpm --filter @rpm/web build
+      - name: Run unit tests (shared & web)
+        run: pnpm --filter @rpm/shared test && pnpm --filter @rpm/web test

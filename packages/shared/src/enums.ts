@@ -1,0 +1,83 @@
+export enum UserRole {
+  WORKER = 'WORKER',
+  EMPLOYER = 'EMPLOYER',
+}
+
+export enum UserStatus {
+  ACTIVE = 'ACTIVE',
+  DORMANT = 'DORMANT',
+  SUSPENDED = 'SUSPENDED',
+  WITHDRAW_REQUESTED = 'WITHDRAW_REQUESTED',
+  WITHDRAWN = 'WITHDRAWN',
+}
+
+export enum WorkerStatus {
+  ACTIVE = 'ACTIVE',
+  PAUSED = 'PAUSED',
+  CLOSED = 'CLOSED',
+}
+
+export enum EmployerType {
+  INDIVIDUAL = 'INDIVIDUAL',
+  SOLE_PROPRIETOR = 'SOLE_PROPRIETOR',
+  CORPORATE = 'CORPORATE',
+}
+
+export enum WageType {
+  HOURLY = 'HOURLY',
+  DAILY = 'DAILY',
+  PER_TASK = 'PER_TASK',
+}
+
+export enum JobPostStatus {
+  DRAFT = 'DRAFT',
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+  SELECTING = 'SELECTING',
+  CONTRACTING = 'CONTRACTING',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELED = 'CANCELED',
+  BLOCKED = 'BLOCKED',
+}
+
+export enum ApplicationStatus {
+  APPLIED = 'APPLIED',
+  SELECTED = 'SELECTED',
+  REJECTED = 'REJECTED',
+  CANCELED = 'CANCELED',
+  CONTRACT_PENDING = 'CONTRACT_PENDING',
+  CONTRACTED = 'CONTRACTED',
+}
+
+export enum ContractStatus {
+  DRAFT = 'DRAFT',
+  SENT = 'SENT',
+  SIGNED = 'SIGNED',
+  REJECTED = 'REJECTED',
+  AMENDED = 'AMENDED',
+  CANCELED = 'CANCELED',
+}
+
+export enum WorkRecordStatus {
+  SCHEDULED = 'SCHEDULED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  CONFIRM_PENDING = 'CONFIRM_PENDING',
+  COMPLETED = 'COMPLETED',
+  CANCELED = 'CANCELED',
+  DISPUTE_REVIEW = 'DISPUTE_REVIEW',
+}
+
+export enum PaymentStatus {
+  PENDING = 'PENDING',
+  PAID = 'PAID',
+  CONFIRM_PENDING = 'CONFIRM_PENDING',
+  CONFIRMED = 'CONFIRMED',
+  DISPUTED = 'DISPUTED',
+}
+
+export enum AdminRole {
+  SUPER_ADMIN = 'SUPER_ADMIN',
+  OPERATOR = 'OPERATOR',
+  CS_MANAGER = 'CS_MANAGER',
+}

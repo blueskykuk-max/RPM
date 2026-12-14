@@ -1,0 +1,19 @@
+{
+  "name": "RPM - 일용직 직거래 플랫폼",
+  "short_name": "RPM",
+  "description": "위치 기반 일용직 직거래 구인·구직 매칭 플랫폼",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
