@@ -56,8 +56,8 @@ export function MobileShell({
           <div className="flex items-center gap-2.5 min-w-0">
             <Link href="/" className="flex items-center gap-2 shrink-0 group">
               <img
-                src="/icon-192.png"
-                alt="RPM 로켓 일꾼 앱 아이콘"
+                src="/icon-192.png?v=2"
+                alt="RPM 구인·구직 매칭 앱 아이콘"
                 className="w-9 h-9 rounded-xl object-cover shadow-sm ring-1 ring-slate-200/80 group-hover:scale-105 transition-transform"
               />
             </Link>
