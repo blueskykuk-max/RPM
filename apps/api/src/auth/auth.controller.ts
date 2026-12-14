@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import {
+  CompleteSocialRegistrationDto,
   LoginDto,
   RefreshTokenDto,
   RegisterDto,
@@ -78,10 +79,26 @@ export class AuthController {
     return this.authService.logout(req.user!.id, req.user!.sessionId);
   }
 
+  @Post('social/complete-registration')
+  @ApiOperation({ summary: '소셜 회원가입 완료 (휴대폰 본인인증 OTP 토큰 필수)' })
+  completeSocialRegistration(@Body() dto: CompleteSocialRegistrationDto, @Req() req: Request) {
+    return this.authService.completeSocialRegistration(dto, {
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
+  }
+
   @Post('social/:provider')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: '소셜 로그인 연동 뼈대 (kakao/naver/google)' })
-  socialLogin(@Param('provider') provider: string, @Body() _dto: SocialLoginStubDto) {
-    return this.authService.socialLoginStub(provider);
+  @ApiOperation({ summary: '간편 소셜 로그인 (기존 회원 즉시 로그인 / 신규 회원 휴대폰 인증 유도)' })
+  socialLogin(
+    @Param('provider') provider: string,
+    @Body() dto: SocialLoginStubDto,
+    @Req() req: Request,
+  ) {
+    return this.authService.socialLogin(provider, dto, {
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
   }
 }

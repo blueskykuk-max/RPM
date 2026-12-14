@@ -138,9 +138,65 @@ export class AdminLoginDto {
   password: string;
 }
 
+export class SocialMockProfileDto {
+  @ApiProperty({ example: 'kakao_demo_1001' })
+  @IsString()
+  @IsNotEmpty()
+  socialId: string;
+
+  @ApiProperty({ example: '김카카오' })
+  @IsString()
+  @MinLength(1)
+  name: string;
+
+  @ApiPropertyOptional({ example: 'demo@kakao.com' })
+  @IsOptional()
+  @IsString()
+  email?: string;
+}
+
 export class SocialLoginStubDto {
   @ApiProperty({ example: 'oauth-auth-code-sample' })
   @IsString()
   @IsNotEmpty()
   authorizationCode: string;
+
+  @ApiPropertyOptional({ type: SocialMockProfileDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SocialMockProfileDto)
+  mockProfile?: SocialMockProfileDto;
+}
+
+export class CompleteSocialRegistrationDto {
+  @ApiProperty({ description: '소셜 로그인 1단계에서 발급받은 임시 가입 토큰' })
+  @IsString()
+  @IsNotEmpty()
+  socialSignupToken: string;
+
+  @ApiProperty({ example: '01012345678' })
+  @IsString()
+  @Matches(PHONE_REGEX, { message: '유효한 휴대폰 번호를 입력해 주세요.' })
+  phoneNumber: string;
+
+  @ApiProperty({ description: '휴대폰 OTP 본인인증 완료 토큰' })
+  @IsString()
+  @IsNotEmpty({ message: '휴대폰 본인인증 토큰이 필요합니다.' })
+  verificationToken: string;
+
+  @ApiProperty({ example: '김카카오' })
+  @IsString()
+  @MinLength(2, { message: '이름은 2자 이상이어야 합니다.' })
+  name: string;
+
+  @ApiProperty({ enum: UserRole, isArray: true, example: [UserRole.WORKER] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsEnum(UserRole, { each: true })
+  roles: UserRole[];
+
+  @ApiProperty({ type: RegisterConsentsDto })
+  @ValidateNested()
+  @Type(() => RegisterConsentsDto)
+  consents: RegisterConsentsDto;
 }

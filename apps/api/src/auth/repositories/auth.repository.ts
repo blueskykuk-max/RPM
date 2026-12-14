@@ -12,6 +12,8 @@ export interface UserEntity {
   status: UserStatus;
   activeRole: UserRole;
   isVerified: boolean;
+  socialProvider?: string | null;
+  socialId?: string | null;
   roles: UserRole[];
   createdAt: Date;
   updatedAt: Date;
@@ -38,17 +40,21 @@ export interface AdminUserEntity {
 
 export interface CreateUserInput {
   phoneNumber: string;
-  passwordHash: string;
+  passwordHash: string | null;
   name: string;
   roles: UserRole[];
   activeRole: UserRole;
+  socialProvider?: string;
+  socialId?: string;
   consents: Array<{ consentType: string; version: string; agreed: boolean }>;
 }
 
 export interface AuthRepository {
   findUserByPhone(phoneNumber: string): Promise<UserEntity | null>;
+  findUserBySocial(provider: string, socialId: string): Promise<UserEntity | null>;
   findUserById(userId: string): Promise<UserEntity | null>;
   createUser(input: CreateUserInput): Promise<UserEntity>;
+  linkSocialAccount(userId: string, provider: string, socialId: string): Promise<UserEntity>;
   updateUser(
     userId: string,
     data: { name?: string; addRole?: UserRole; activeRole?: UserRole; status?: UserStatus },
@@ -81,6 +87,8 @@ export class PrismaAuthRepository implements AuthRepository {
     status: string;
     activeRole: string;
     isVerified: boolean;
+    socialProvider?: string | null;
+    socialId?: string | null;
     roles: Array<{ role: string }>;
     createdAt: Date;
     updatedAt: Date;
@@ -93,6 +101,8 @@ export class PrismaAuthRepository implements AuthRepository {
       status: record.status as UserStatus,
       activeRole: record.activeRole as UserRole,
       isVerified: record.isVerified,
+      socialProvider: record.socialProvider ?? null,
+      socialId: record.socialId ?? null,
       roles: record.roles.map((r) => r.role as UserRole),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -102,6 +112,14 @@ export class PrismaAuthRepository implements AuthRepository {
   async findUserByPhone(phoneNumber: string): Promise<UserEntity | null> {
     const user = await this.prisma.user.findUnique({
       where: { phoneNumber },
+      include: { roles: true },
+    });
+    return user ? this.mapUser(user) : null;
+  }
+
+  async findUserBySocial(provider: string, socialId: string): Promise<UserEntity | null> {
+    const user = await this.prisma.user.findFirst({
+      where: { socialProvider: provider, socialId },
       include: { roles: true },
     });
     return user ? this.mapUser(user) : null;
@@ -124,6 +142,8 @@ export class PrismaAuthRepository implements AuthRepository {
         status: UserStatus.ACTIVE,
         activeRole: input.activeRole,
         isVerified: true,
+        socialProvider: input.socialProvider,
+        socialId: input.socialId,
         roles: {
           create: input.roles.map((role) => ({ role })),
         },
@@ -136,6 +156,15 @@ export class PrismaAuthRepository implements AuthRepository {
       include: { roles: true },
     });
     return this.mapUser(created);
+  }
+
+  async linkSocialAccount(userId: string, provider: string, socialId: string): Promise<UserEntity> {
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { socialProvider: provider, socialId },
+      include: { roles: true },
+    });
+    return this.mapUser(updated);
   }
 
   async updateUser(
@@ -265,6 +294,15 @@ export class InMemoryAuthRepository implements AuthRepository {
     return null;
   }
 
+  async findUserBySocial(provider: string, socialId: string): Promise<UserEntity | null> {
+    for (const u of this.users.values()) {
+      if (u.socialProvider === provider && u.socialId === socialId) {
+        return { ...u, roles: [...u.roles] };
+      }
+    }
+    return null;
+  }
+
   async findUserById(userId: string): Promise<UserEntity | null> {
     const u = this.users.get(userId);
     return u ? { ...u, roles: [...u.roles] } : null;
@@ -280,6 +318,8 @@ export class InMemoryAuthRepository implements AuthRepository {
       status: UserStatus.ACTIVE,
       activeRole: input.activeRole,
       isVerified: true,
+      socialProvider: input.socialProvider ?? null,
+      socialId: input.socialId ?? null,
       roles: Array.from(new Set(input.roles)),
       createdAt: now,
       updatedAt: now,
@@ -288,6 +328,15 @@ export class InMemoryAuthRepository implements AuthRepository {
     for (const c of input.consents) {
       this.consents.push({ userId: user.id, ...c });
     }
+    return { ...user, roles: [...user.roles] };
+  }
+
+  async linkSocialAccount(userId: string, provider: string, socialId: string): Promise<UserEntity> {
+    const user = this.users.get(userId);
+    if (!user) throw new Error('User not found');
+    user.socialProvider = provider;
+    user.socialId = socialId;
+    user.updatedAt = new Date();
     return { ...user, roles: [...user.roles] };
   }
 

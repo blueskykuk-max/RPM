@@ -3,10 +3,36 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Lock, Phone, ShieldCheck } from 'lucide-react';
+import { Lock, Phone, ShieldCheck, X } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiRequest, AuthUser } from '@/lib/api-client';
+
+type SocialProvider = 'kakao' | 'naver' | 'google';
+
+const PROVIDER_META: Record<SocialProvider, { label: string; bg: string; text: string; defaultEmail: string; defaultName: string }> = {
+  kakao: {
+    label: '카카오',
+    bg: 'bg-[#FEE500]',
+    text: 'text-[#191919]',
+    defaultEmail: 'user@kakao.com',
+    defaultName: '김카카오',
+  },
+  naver: {
+    label: '네이버',
+    bg: 'bg-[#03C75A]',
+    text: 'text-white',
+    defaultEmail: 'user@naver.com',
+    defaultName: '이네이버',
+  },
+  google: {
+    label: 'Google',
+    bg: 'bg-slate-900',
+    text: 'text-white',
+    defaultEmail: 'user@gmail.com',
+    defaultName: '박구글',
+  },
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,8 +41,13 @@ export default function LoginPage() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [socialNotice, setSocialNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // 소셜 로그인 인증 모달 상태
+  const [socialModal, setSocialModal] = useState<SocialProvider | null>(null);
+  const [socialEmail, setSocialEmail] = useState('');
+  const [socialName, setSocialName] = useState('');
+  const [socialLoading, setSocialLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,17 +75,67 @@ export default function LoginPage() {
     }
   };
 
-  const handleSocial = async (provider: 'kakao' | 'naver' | 'google') => {
+  const openSocialModal = (provider: SocialProvider) => {
     setError(null);
+    setSocialModal(provider);
+    setSocialEmail(PROVIDER_META[provider].defaultEmail);
+    setSocialName(PROVIDER_META[provider].defaultName);
+  };
+
+  const handleSocialContinue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!socialModal) return;
+    setError(null);
+    setSocialLoading(true);
     try {
-      const res = await apiRequest<{ message: string }>(`/auth/social/${provider}`, {
+      const cleanEmail = socialEmail.trim().toLowerCase();
+      const socialId = `${socialModal}_${cleanEmail}`;
+
+      const res = await apiRequest<{
+        status: 'LOGGED_IN' | 'NEEDS_PHONE_VERIFICATION';
+        provider: SocialProvider;
+        user?: AuthUser;
+        accessToken?: string;
+        refreshToken?: string;
+        socialSignupToken?: string;
+        profile?: { name: string; email: string };
+      }>(`/auth/social/${socialModal}`, {
         method: 'POST',
         auth: 'none',
-        body: JSON.stringify({ authorizationCode: 'web-stub-code' }),
+        body: JSON.stringify({
+          authorizationCode: `oauth_${socialModal}_${Date.now()}`,
+          mockProfile: {
+            socialId,
+            name: socialName.trim() || PROVIDER_META[socialModal].defaultName,
+            email: cleanEmail,
+          },
+        }),
       });
-      setSocialNotice(res.message);
+
+      setSocialModal(null);
+
+      if (res.status === 'LOGGED_IN' && res.user && res.accessToken && res.refreshToken) {
+        setSession(res.user, res.accessToken, res.refreshToken);
+        router.push('/mypage');
+        return;
+      }
+
+      if (res.status === 'NEEDS_PHONE_VERIFICATION' && res.socialSignupToken) {
+        window.sessionStorage.setItem(
+          'rpm_pending_social',
+          JSON.stringify({
+            provider: res.provider,
+            socialSignupToken: res.socialSignupToken,
+            profile: res.profile ?? { name: socialName, email: cleanEmail },
+          }),
+        );
+        router.push('/auth/social-complete');
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '소셜 로그인 연동 오류');
+      setError(err instanceof ApiError ? err.message : '소셜 로그인 처리 중 오류가 발생했습니다.');
+      setSocialModal(null);
+    } finally {
+      setSocialLoading(false);
     }
   };
 
@@ -82,11 +163,6 @@ export default function LoginPage() {
             className="p-3.5 rounded-2xl bg-red-50 border border-red-200/80 text-xs font-medium text-red-700"
           >
             {error}
-          </div>
-        )}
-        {socialNotice && (
-          <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200/80 text-xs font-medium text-indigo-800">
-            {socialNotice}
           </div>
         )}
 
@@ -148,26 +224,29 @@ export default function LoginPage() {
           <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
-              onClick={() => handleSocial('kakao')}
+              onClick={() => openSocialModal('kakao')}
               className="h-11 rounded-xl bg-[#FEE500] hover:brightness-95 text-[#191919] text-xs font-bold shadow-xs transition-all"
             >
               카카오
             </button>
             <button
               type="button"
-              onClick={() => handleSocial('naver')}
+              onClick={() => openSocialModal('naver')}
               className="h-11 rounded-xl bg-[#03C75A] hover:brightness-95 text-white text-xs font-bold shadow-xs transition-all"
             >
               네이버
             </button>
             <button
               type="button"
-              onClick={() => handleSocial('google')}
+              onClick={() => openSocialModal('google')}
               className="h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all"
             >
               Google
             </button>
           </div>
+          <p className="text-center text-[11px] text-slate-400">
+            최초 소셜 가입 시 안전한 거래를 위해 휴대폰 본인인증이 진행됩니다.
+          </p>
         </div>
 
         {/* Footer CTA */}
@@ -187,6 +266,67 @@ export default function LoginPage() {
           </Link>
         </div>
       </div>
+
+      {/* 소셜 계정 인증 모달 */}
+      {socialModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSocialContinue}
+            className="w-full max-w-sm bg-white rounded-[24px] p-6 space-y-4 shadow-2xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between">
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-extrabold ${PROVIDER_META[socialModal].bg} ${PROVIDER_META[socialModal].text}`}
+              >
+                {PROVIDER_META[socialModal].label} 계정 로그인
+              </span>
+              <button
+                type="button"
+                onClick={() => setSocialModal(null)}
+                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500 leading-relaxed">
+              연동할 {PROVIDER_META[socialModal].label} 계정 정보를 확인해 주세요. 이미 가입된 계정은 즉시
+              로그인되며, 신규 회원은 다음 단계에서 <strong>휴대폰 본인인증</strong>을 진행합니다.
+            </p>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">소셜 이메일</label>
+                <input
+                  type="email"
+                  required
+                  value={socialEmail}
+                  onChange={(e) => setSocialEmail(e.target.value)}
+                  className="rpm-input h-11 px-3.5 text-xs font-medium"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">이름 / 닉네임</label>
+                <input
+                  type="text"
+                  required
+                  value={socialName}
+                  onChange={(e) => setSocialName(e.target.value)}
+                  className="rpm-input h-11 px-3.5 text-xs font-medium"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={socialLoading}
+              className="rpm-btn-primary w-full h-11 rounded-xl text-xs font-bold"
+            >
+              {socialLoading ? '계정 확인 중...' : `${PROVIDER_META[socialModal].label} 계정으로 계속하기`}
+            </button>
+          </form>
+        </div>
+      )}
     </MobileShell>
   );
 }

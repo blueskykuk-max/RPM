@@ -9,13 +9,16 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { UserRole, UserStatus } from '@rpm/shared';
 import * as bcrypt from 'bcryptjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { RedisService } from '../redis/redis.service';
 import {
   AdminLoginDto,
+  CompleteSocialRegistrationDto,
   LoginDto,
   RefreshTokenDto,
   RegisterDto,
   SendOtpDto,
+  SocialLoginStubDto,
   UpdateMeDto,
   VerifyOtpDto,
 } from './dto/auth.dto';
@@ -33,6 +36,7 @@ import {
 export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
+    private readonly redis: RedisService,
     @Inject(VERIFICATION_PROVIDER) private readonly verificationProvider: VerificationProvider,
     @Inject(AUTH_REPOSITORY) private readonly authRepo: AuthRepository,
   ) {}
@@ -346,7 +350,11 @@ export class AuthService {
     };
   }
 
-  async socialLoginStub(provider: string) {
+  async socialLogin(
+    provider: string,
+    dto: SocialLoginStubDto,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ) {
     const supported = ['kakao', 'naver', 'google'];
     if (!supported.includes(provider)) {
       throw new BadRequestException({
@@ -354,10 +362,125 @@ export class AuthService {
         message: `지원하지 않는 소셜 로그인 제공자입니다: ${provider}`,
       });
     }
+
+    const socialId =
+      dto.mockProfile?.socialId ??
+      `${provider}_${this.hashToken(dto.authorizationCode).slice(0, 12)}`;
+    const profileName =
+      dto.mockProfile?.name ??
+      (provider === 'kakao' ? '카카오회원' : provider === 'naver' ? '네이버회원' : '구글회원');
+    const profileEmail = dto.mockProfile?.email ?? `${socialId}@${provider}.local`;
+
+    const existing = await this.authRepo.findUserBySocial(provider, socialId);
+    if (existing && existing.status !== UserStatus.WITHDRAWN) {
+      const tokens = await this.issueTokens(existing, meta);
+      return {
+        status: 'LOGGED_IN',
+        provider,
+        requiresPhoneVerification: false,
+        user: this.sanitizeUser(existing),
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      };
+    }
+
+    // 신규 소셜 회원: PRD 3.1에 따라 반드시 휴대폰 본인인증 완료 후 가입 허용
+    const socialSignupToken = randomBytes(24).toString('hex');
+    await this.redis.set(
+      `social:signup:${socialSignupToken}`,
+      JSON.stringify({ provider, socialId, name: profileName, email: profileEmail }),
+      600,
+    );
+
     return {
+      status: 'NEEDS_PHONE_VERIFICATION',
       provider,
       requiresPhoneVerification: true,
-      message: '소셜 로그인 연동 뼈대입니다. PRD 3.1에 따라 거래 기능 이용 전 휴대폰 본인인증이 필요합니다.',
+      socialSignupToken,
+      profile: {
+        name: profileName,
+        email: profileEmail,
+      },
+      message: '소셜 계정 인증이 완료되었습니다. 거래 기능 이용을 위해 휴대폰 본인인증을 완료해 주세요.',
+    };
+  }
+
+  async completeSocialRegistration(
+    dto: CompleteSocialRegistrationDto,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ) {
+    if (!dto.consents.termsOfService || !dto.consents.privacyPolicy || !dto.consents.locationService) {
+      throw new BadRequestException({
+        code: 'CONSENT_REQUIRED',
+        message: '필수 약관(이용약관, 개인정보 처리방침, 위치정보 이용)에 모두 동의해야 합니다.',
+      });
+    }
+
+    const rawPending = await this.redis.get(`social:signup:${dto.socialSignupToken}`);
+    if (!rawPending) {
+      throw new BadRequestException({
+        code: 'INVALID_SOCIAL_SIGNUP_TOKEN',
+        message: '소셜 가입 세션이 만료되었습니다. 소셜 로그인을 다시 시도해 주세요.',
+      });
+    }
+
+    const validPhoneToken = await this.verificationProvider.consumeVerificationToken(
+      dto.phoneNumber,
+      dto.verificationToken,
+    );
+    if (!validPhoneToken) {
+      throw new BadRequestException({
+        code: 'INVALID_VERIFICATION_TOKEN',
+        message: '휴대폰 본인인증이 완료되지 않았거나 인증 토큰이 만료되었습니다.',
+      });
+    }
+
+    const pending = JSON.parse(rawPending) as {
+      provider: string;
+      socialId: string;
+      name: string;
+      email: string;
+    };
+
+    await this.redis.del(`social:signup:${dto.socialSignupToken}`);
+
+    // 동일 휴대폰 번호로 이미 가입된 계정이 있는 경우 중복 계정 생성 방지 -> 기존 계정에 소셜 연동
+    const existingByPhone = await this.authRepo.findUserByPhone(dto.phoneNumber);
+    let user: UserEntity;
+
+    if (existingByPhone && existingByPhone.status !== UserStatus.WITHDRAWN) {
+      user = await this.authRepo.linkSocialAccount(
+        existingByPhone.id,
+        pending.provider,
+        pending.socialId,
+      );
+    } else {
+      const uniqueRoles = Array.from(new Set(dto.roles));
+      const activeRole = uniqueRoles[0] ?? UserRole.WORKER;
+
+      user = await this.authRepo.createUser({
+        phoneNumber: dto.phoneNumber,
+        passwordHash: null,
+        name: dto.name,
+        roles: uniqueRoles,
+        activeRole,
+        socialProvider: pending.provider,
+        socialId: pending.socialId,
+        consents: [
+          { consentType: 'TERMS', version: '1.0', agreed: dto.consents.termsOfService },
+          { consentType: 'PRIVACY', version: '1.0', agreed: dto.consents.privacyPolicy },
+          { consentType: 'LOCATION', version: '1.0', agreed: dto.consents.locationService },
+          { consentType: 'MARKETING', version: '1.0', agreed: Boolean(dto.consents.marketing) },
+        ],
+      });
+    }
+
+    const tokens = await this.issueTokens(user, meta);
+    return {
+      linkedExistingAccount: Boolean(existingByPhone && existingByPhone.status !== UserStatus.WITHDRAWN),
+      user: this.sanitizeUser(user),
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
     };
   }
 }
