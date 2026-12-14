@@ -217,7 +217,7 @@ export default function MapSearchPage() {
     }
     setApplyingJobId(job.id);
     try {
-      await apiRequest(`/jobs/${job.id}/apply`, {
+      await apiRequest(`/jobs/${job.id}/applications`, {
         method: 'POST',
         auth: 'user',
         body: JSON.stringify({ message: '주변 일자리 지도에서 바로 지원합니다.' }),
