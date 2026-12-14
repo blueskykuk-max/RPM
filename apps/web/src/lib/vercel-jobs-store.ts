@@ -1,4 +1,15 @@
-import { WageType } from '@rpm/shared';
+import { ApplicationStatus, WageType } from '@rpm/shared';
+
+export const APPLICATIONS_COOKIE = 'rpm_applications_store';
+
+export interface StoredVercelApplication {
+  id: string;
+  workerId: string;
+  jobPostId: string;
+  status: ApplicationStatus;
+  message: string | null;
+  createdAt: string;
+}
 
 export interface VercelCategory {
   id: string;

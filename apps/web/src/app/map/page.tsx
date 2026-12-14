@@ -2,10 +2,24 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { WageType } from '@rpm/shared';
-import { Compass, List, Map as MapIcon, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  List,
+  Map as MapIcon,
+  MapPin,
+  Search,
+  Send,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { MapClusterMarker, NaverMapView } from '@/components/map/NaverMapView';
+import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api-client';
 
 interface CategoryItem {
@@ -17,6 +31,7 @@ interface CategoryItem {
 interface NearbyJobItem {
   id: string;
   title: string;
+  description?: string;
   workDate: string;
   startTime: string;
   endTime: string;
@@ -45,6 +60,8 @@ const DEFAULT_FALLBACK_CENTER = {
 };
 
 export default function MapSearchPage() {
+  const router = useRouter();
+  const { user } = useAuth();
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [showFilters, setShowFilters] = useState(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -62,6 +79,10 @@ export default function MapSearchPage() {
   const [jobs, setJobs] = useState<NearbyJobItem[]>([]);
   const [clusters, setClusters] = useState<MapClusterMarker[]>([]);
   const [selectedJob, setSelectedJob] = useState<NearbyJobItem | null>(null);
+  const [clusterJobs, setClusterJobs] = useState<NearbyJobItem[]>([]);
+  const [applyingJobId, setApplyingJobId] = useState<string | null>(null);
+  const [appliedJobIds, setAppliedJobIds] = useState<Record<string, boolean>>({});
+  const [applyFeedback, setApplyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -173,12 +194,45 @@ export default function MapSearchPage() {
   };
 
   const handleSelectJobById = useCallback(
-    (jobId: string) => {
-      const found = jobs.find((j) => j.id === jobId);
+    (jobId: string, clusterJobIds?: string[]) => {
+      setApplyFeedback(null);
+      const group =
+        clusterJobIds && clusterJobIds.length > 0
+          ? clusterJobIds
+              .map((id) => jobs.find((j) => j.id === id))
+              .filter((j): j is NearbyJobItem => Boolean(j))
+          : [];
+      setClusterJobs(group);
+      const found = jobs.find((j) => j.id === jobId) ?? group[0] ?? null;
       if (found) setSelectedJob(found);
     },
     [jobs],
   );
+
+  const handleQuickApply = async (job: NearbyJobItem) => {
+    setApplyFeedback(null);
+    if (!user) {
+      router.push('/auth/login');
+      return;
+    }
+    setApplyingJobId(job.id);
+    try {
+      await apiRequest(`/jobs/${job.id}/apply`, {
+        method: 'POST',
+        auth: 'user',
+        body: JSON.stringify({ message: '주변 일자리 지도에서 바로 지원합니다.' }),
+      });
+      setAppliedJobIds((prev) => ({ ...prev, [job.id]: true }));
+      setApplyFeedback({ type: 'ok', text: '구직 신청이 완료되었습니다! 구직내역에서 확인하세요.' });
+    } catch (err) {
+      setApplyFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : '구직 신청 처리 중 오류가 발생했습니다.',
+      });
+    } finally {
+      setApplyingJobId(null);
+    }
+  };
 
   return (
     <MobileShell headerTitle="주변 일자리 지도">
@@ -357,7 +411,7 @@ export default function MapSearchPage() {
         {/* Map or Synced List View */}
         {viewMode === 'map' ? (
           <div className="space-y-2.5">
-            <div className="rounded-2xl overflow-hidden shadow-md border border-slate-200/80">
+            <div className="relative rounded-2xl overflow-hidden shadow-md border border-slate-200/80">
               <NaverMapView
                 center={center}
                 radiusKm={radius}
@@ -367,52 +421,146 @@ export default function MapSearchPage() {
                 onSelectJob={handleSelectJobById}
                 loading={loading}
               />
+
+              {/* Floating Bottom Detail & Apply Sheet right on top of the map */}
+              {selectedJob && (
+                <div className="absolute inset-x-2.5 bottom-2.5 z-20 bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-indigo-200/90 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold truncate">
+                        {selectedJob.category.name}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500 tabular-nums shrink-0">
+                        {selectedJob.distanceKm}km
+                      </span>
+                      {clusterJobs.length > 1 && (
+                        <div className="inline-flex items-center gap-1 ml-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700">
+                          <button
+                            type="button"
+                            aria-label="이전 공고"
+                            onClick={() => {
+                              const idx = clusterJobs.findIndex((j) => j.id === selectedJob.id);
+                              const prev = clusterJobs[(idx - 1 + clusterJobs.length) % clusterJobs.length];
+                              if (prev) {
+                                setApplyFeedback(null);
+                                setSelectedJob(prev);
+                              }
+                            }}
+                          >
+                            <ChevronLeft className="w-3 h-3" />
+                          </button>
+                          <span>
+                            {clusterJobs.findIndex((j) => j.id === selectedJob.id) + 1}/{clusterJobs.length}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="다음 공고"
+                            onClick={() => {
+                              const idx = clusterJobs.findIndex((j) => j.id === selectedJob.id);
+                              const next = clusterJobs[(idx + 1) % clusterJobs.length];
+                              if (next) {
+                                setApplyFeedback(null);
+                                setSelectedJob(next);
+                              }
+                            }}
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[14px] font-extrabold text-indigo-700 tabular-nums">
+                        {WAGE_LABELS[selectedJob.wageType]} {selectedJob.wageAmount.toLocaleString()}원
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedJob(null);
+                          setApplyFeedback(null);
+                        }}
+                        aria-label="선택 공고 닫기"
+                        className="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h2 className="text-[14px] font-extrabold text-slate-900 leading-snug">
+                      {selectedJob.title}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      {selectedJob.workDate} · {selectedJob.startTime}~{selectedJob.endTime} ·{' '}
+                      {selectedJob.location.address}
+                    </p>
+                    {selectedJob.description && (
+                      <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">
+                        {selectedJob.description}
+                      </p>
+                    )}
+                    <div className="flex gap-1.5 mt-1.5">
+                      {selectedJob.beginnerOk && (
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
+                          초보가능
+                        </span>
+                      )}
+                      {selectedJob.mealProvided && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                          식사제공
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {applyFeedback && (
+                    <p
+                      className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg ${
+                        applyFeedback.type === 'ok'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-red-50 text-red-700'
+                      }`}
+                    >
+                      {applyFeedback.text}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href={`/jobs/${selectedJob.id}`}
+                      className="h-10 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-bold flex items-center justify-center hover:bg-slate-50"
+                    >
+                      상세 보기
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={applyingJobId === selectedJob.id || Boolean(appliedJobIds[selectedJob.id])}
+                      onClick={() => handleQuickApply(selectedJob)}
+                      className="rpm-btn-primary h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-60"
+                    >
+                      {appliedJobIds[selectedJob.id] ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" /> 신청 완료
+                        </>
+                      ) : applyingJobId === selectedJob.id ? (
+                        '신청 중...'
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" /> 바로 구직 신청
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {selectedJob ? (
-              <div className="rpm-card p-3.5 space-y-2.5 border-indigo-200/80 relative">
-                <button
-                  type="button"
-                  onClick={() => setSelectedJob(null)}
-                  aria-label="선택 공고 닫기"
-                  className="absolute right-3 top-3 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-                <div className="flex items-center justify-between gap-2 pr-7">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                      {selectedJob.category.name}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                      {selectedJob.distanceKm}km
-                    </span>
-                  </div>
-                  <span className="text-[15px] font-extrabold text-indigo-700 tabular-nums">
-                    {WAGE_LABELS[selectedJob.wageType]} {selectedJob.wageAmount.toLocaleString()}원
-                  </span>
-                </div>
-                <div>
-                  <h2 className="text-[14px] font-extrabold text-slate-900 leading-snug">
-                    {selectedJob.title}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                    {selectedJob.workDate} · {selectedJob.startTime}~{selectedJob.endTime} ·{' '}
-                    {selectedJob.location.address}
-                  </p>
-                </div>
-                <Link
-                  href={`/jobs/${selectedJob.id}`}
-                  className="rpm-btn-primary block w-full text-center py-2.5 rounded-xl text-xs font-bold"
-                >
-                  상세 보기 및 지원하기
-                </Link>
-              </div>
-            ) : jobs.length === 0 && !loading ? (
+            {!selectedJob && jobs.length === 0 && !loading && (
               <div className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200/80 text-center text-[11px] text-slate-500">
                 현재 반경({radius}km) 내 모집 중인 일자리가 없습니다. 반경을 넓혀 보세요.
               </div>
-            ) : null}
+            )}
           </div>
         ) : (
           <div className="space-y-2.5">

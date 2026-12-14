@@ -18,6 +18,7 @@ declare global {
         Marker: new (opts: {
           position: unknown;
           map: unknown;
+          clickable?: boolean;
           icon?: { content: string; anchor?: unknown };
           zIndex?: number;
         }) => { setMap: (map: unknown) => void };
@@ -62,7 +63,7 @@ interface NaverMapViewProps {
   jobs: MapJobMarker[];
   clusters: MapClusterMarker[];
   selectedJobId: string | null;
-  onSelectJob: (jobId: string) => void;
+  onSelectJob: (jobId: string, clusterJobIds?: string[]) => void;
   loading?: boolean;
   heightClassName?: string;
 }
@@ -186,9 +187,10 @@ export function NaverMapView({
       const marker = new maps.Marker({
         position: new maps.LatLng(cluster.latitude, cluster.longitude),
         map: mapRef.current,
+        clickable: true,
         zIndex: isSelected ? 150 : 100,
         icon: {
-          content: `<div style="padding:4px 9px;border-radius:9999px;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.18);border:1.5px solid ${
+          content: `<div style="padding:5px 10px;border-radius:9999px;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 3px 10px rgba(15,23,42,0.22);border:2px solid ${
             isSelected ? '#1d4ed8' : '#cbd5e1'
           };background:${isSelected ? '#2563eb' : '#ffffff'};color:${
             isSelected ? '#ffffff' : '#0f172a'
@@ -198,7 +200,7 @@ export function NaverMapView({
       });
 
       maps.Event.addListener(marker, 'click', () => {
-        onSelectJob(firstJob.id);
+        onSelectJob(firstJob.id, cluster.jobIds);
       });
 
       overlaysRef.current.push(marker);
