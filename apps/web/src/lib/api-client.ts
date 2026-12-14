@@ -3,7 +3,11 @@ import type { ApiResponse, UserRole } from '@rpm/shared';
 export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location) {
     const host = window.location.hostname;
-    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+    const isPrivateLan =
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host);
+    if (isPrivateLan) {
       return `http://${host}:4000/api/v1`;
     }
   }
@@ -127,10 +131,19 @@ export async function apiRequest<T>(
         ? tokenStorage.getAccessToken()
         : null;
 
-  let res = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...rest,
-    headers: buildHeaders(initialToken),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...rest,
+      headers: buildHeaders(initialToken),
+    });
+  } catch {
+    throw new ApiError(
+      'API_UNREACHABLE',
+      `API 서버(${getApiBaseUrl()})에 연결할 수 없습니다. 로컬 개발 환경은 http://localhost:3000 에서 이용해 주세요.`,
+      0,
+    );
+  }
 
   if (res.status === 401 && auth === 'user' && tokenStorage.getRefreshToken()) {
     const newToken = await refreshAccessToken();

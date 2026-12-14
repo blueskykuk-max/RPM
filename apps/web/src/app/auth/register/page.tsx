@@ -57,6 +57,11 @@ export default function RegisterPage() {
     const cleanPhone = phoneNumber.replace(/[^0-9]/g, '');
     setPhoneNumber(cleanPhone);
 
+    if (!/^01[016789]\d{7,8}$/.test(cleanPhone)) {
+      setError('휴대폰 번호 10~11자리를 정확히 입력해 주세요. (예: 01012345678)');
+      return;
+    }
+
     try {
       const data = await apiRequest<{
         expiresInSeconds: number;
@@ -81,13 +86,14 @@ export default function RegisterPage() {
   const handleVerifyOtp = async () => {
     setError(null);
     setInfo(null);
+    const cleanPhone = phoneNumber.replace(/[^0-9]/g, '');
     try {
       const data = await apiRequest<{ verified: boolean; verificationToken: string }>(
         '/auth/verify-otp',
         {
           method: 'POST',
           auth: 'none',
-          body: JSON.stringify({ phoneNumber, code: otpCode }),
+          body: JSON.stringify({ phoneNumber: cleanPhone, code: otpCode.trim() }),
         },
       );
       setVerificationToken(data.verificationToken);
