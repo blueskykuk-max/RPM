@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import {
   errorResponse,
   generateSixDigitOtp,
+  isHttpsRequest,
   okResponse,
   OTP_COOKIE_NAME,
   signPayload,
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
   res.cookies.set(OTP_COOKIE_NAME, signedOtp, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(req),
     path: '/',
     maxAge: OTP_TTL_SECONDS,
   });

@@ -51,6 +51,6 @@ export async function PATCH(req: NextRequest) {
   }
 
   const res = okResponse(sanitizeUser(target));
-  writeUsersToResponse(res, users);
+  writeUsersToResponse(res, users, req);
   return res;
 }

@@ -121,7 +121,17 @@ export function readUsersFromRequest(req: NextRequest): StoredVercelUser[] {
   return Array.from(byPhone.values());
 }
 
-export function writeUsersToResponse(res: NextResponse, users: StoredVercelUser[]): void {
+export function isHttpsRequest(req?: NextRequest): boolean {
+  if (!req) return process.env.VERCEL === '1';
+  const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol;
+  return proto.startsWith('https');
+}
+
+export function writeUsersToResponse(
+  res: NextResponse,
+  users: StoredVercelUser[],
+  req?: NextRequest,
+): void {
   const customOnly = users
     .filter((u) => !u.id.startsWith('demo-'))
     .slice(-10);
@@ -129,7 +139,7 @@ export function writeUsersToResponse(res: NextResponse, users: StoredVercelUser[
   res.cookies.set(USERS_COOKIE_NAME, signed, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(req),
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
   });

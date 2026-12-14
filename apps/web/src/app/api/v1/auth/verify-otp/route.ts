@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import {
   errorResponse,
+  isHttpsRequest,
   okResponse,
   OTP_COOKIE_NAME,
   signPayload,
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
       errRes.cookies.set(OTP_COOKIE_NAME, updated, {
         httpOnly: true,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: isHttpsRequest(req),
         path: '/',
         maxAge: Math.max(10, state.exp - Math.floor(Date.now() / 1000)),
       });

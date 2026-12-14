@@ -110,6 +110,6 @@ export async function POST(req: NextRequest) {
     },
     201,
   );
-  writeUsersToResponse(res, users);
+  writeUsersToResponse(res, users, req);
   return res;
 }
