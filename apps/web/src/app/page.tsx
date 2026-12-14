@@ -64,6 +64,14 @@ export default function HomePage() {
               중개수수료 0% · 전국 실시간 직거래
             </div>
 
+            <div className="rounded-2xl overflow-hidden border border-white/15 shadow-lg bg-slate-950/40">
+              <img
+                src="/images/hero-magnet-match.jpg"
+                alt="사장님과 일꾼이 자석처럼 딱 붙는 RPM 직거래 매칭"
+                className="w-full h-40 object-cover object-center"
+              />
+            </div>
+
             <div className="space-y-1.5">
               <h1 className="text-[22px] font-extrabold leading-[1.3] tracking-tight">
                 {user ? (

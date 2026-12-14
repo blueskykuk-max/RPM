@@ -286,15 +286,25 @@ export default function MapSearchPage() {
           </button>
         </div>
 
-        {/* Active Center Summary Strip */}
-        <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
-          <span className="flex items-center gap-1 truncate">
-            <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <strong className="text-slate-800 truncate">{center.label}</strong>
-          </span>
-          <span className="shrink-0 tabular-nums">
-            반경 {radius}km · <strong className="text-indigo-700">{jobs.length}건</strong>
-          </span>
+        {/* Active Center Summary Strip with Radar Dog Mascot */}
+        <div className="rpm-card-soft px-3.5 py-2.5 flex items-center gap-3">
+          <img
+            src="/images/map-radar-dog.jpg"
+            alt="우리 동네 꿀알바 레이더 강아지"
+            className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 shadow-xs shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold text-indigo-700">
+              킁킁! 내 주변 꿀알바 레이더 가동 중
+            </p>
+            <p className="flex items-center gap-1 text-[11px] text-slate-600 truncate mt-0.5">
+              <MapPin className="w-3 h-3 text-indigo-600 shrink-0" />
+              <strong className="text-slate-900 truncate">{center.label}</strong>
+              <span className="shrink-0 tabular-nums text-slate-500">
+                · 반경 {radius}km ({jobs.length}건)
+              </span>
+            </p>
+          </div>
         </div>
 
         {/* Map or Synced List View */}
@@ -344,8 +354,18 @@ export default function MapSearchPage() {
                 </Link>
               </div>
             ) : (
-              <div className="rpm-card p-6 text-center text-xs text-slate-500">
-                현재 반경({radius}km) 내에 모집 중인 일자리가 없습니다. 반경을 넓혀 보세요.
+              <div className="rpm-card p-5 text-center space-y-2.5">
+                <img
+                  src="/images/map-radar-dog.jpg"
+                  alt="주변 일자리 탐색 강아지"
+                  className="w-24 h-20 object-cover rounded-2xl mx-auto border border-slate-200/70"
+                />
+                <p className="text-xs font-semibold text-slate-700">
+                  현재 반경({radius}km) 내에 모집 중인 일자리가 없습니다.
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  상단 반경을 넓히거나 다른 지역을 검색해 보세요!
+                </p>
               </div>
             )}
           </div>

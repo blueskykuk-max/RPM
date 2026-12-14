@@ -168,15 +168,17 @@ export default function LoginPage() {
     <MobileShell headerTitle="로그인">
       <div className="p-6 space-y-6">
         {/* Editorial Brand Welcome */}
-        <div className="pt-2 space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-900 to-blue-700 text-white font-black text-sm flex items-center justify-center shadow-lg shadow-indigo-900/20">
-            RPM
-          </div>
+        <div className="pt-2 flex items-center gap-3.5">
+          <img
+            src="/icon-192.png"
+            alt="RPM 로켓 일꾼"
+            className="w-14 h-14 rounded-2xl object-cover shadow-lg shadow-indigo-900/20 ring-1 ring-slate-200/80 shrink-0"
+          />
           <div className="space-y-1">
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
               다시 오신 것을 환영합니다
             </h1>
-            <p className="text-[13px] text-slate-500">
+            <p className="text-[12px] text-slate-500">
               하나의 계정으로 구직자와 구인자 서비스를 모두 이용하세요.
             </p>
           </div>

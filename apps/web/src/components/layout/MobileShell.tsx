@@ -55,9 +55,11 @@ export function MobileShell({
         <header className="sticky top-0 z-30 h-16 px-5 bg-white/85 backdrop-blur-xl border-b border-slate-200/70 flex items-center justify-between sm:rounded-t-[32px]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link href="/" className="flex items-center gap-2 shrink-0 group">
-              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-blue-700 text-white font-black text-xs tracking-tighter flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                RPM
-              </span>
+              <img
+                src="/icon-192.png"
+                alt="RPM 로켓 일꾼 앱 아이콘"
+                className="w-9 h-9 rounded-xl object-cover shadow-sm ring-1 ring-slate-200/80 group-hover:scale-105 transition-transform"
+              />
             </Link>
             <div className="min-w-0">
               <p className="text-[15px] font-bold text-slate-900 tracking-tight truncate">
