@@ -1,12 +1,53 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock, Phone, ShieldCheck, X } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiRequest, AuthUser, getApiBaseUrl } from '@/lib/api-client';
+
+interface GoogleCredentialResponse {
+  credential?: string;
+  select_by?: string;
+}
+
+interface GoogleAccountsId {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+    auto_select?: boolean;
+    cancel_on_tap_outside?: boolean;
+    context?: 'signin' | 'signup' | 'use';
+    ux_mode?: 'popup' | 'redirect';
+    itp_support?: boolean;
+  }) => void;
+  prompt: () => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      type?: 'standard' | 'icon';
+      theme?: 'outline' | 'filled_blue' | 'filled_black';
+      size?: 'large' | 'medium' | 'small';
+      text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+      shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+      width?: number;
+      locale?: string;
+    },
+  ) => void;
+  cancel?: () => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleAccountsId;
+      };
+    };
+  }
+}
 
 type SocialProvider = 'kakao' | 'naver' | 'google';
 
@@ -45,27 +86,145 @@ export default function LoginPage() {
 
   // 소셜 로그인 인증 모달 상태 (OAuth 키 미설정 시 개발용 폴백)
   const [oauthProviders, setOauthProviders] = useState<
-    Record<SocialProvider, { configured: boolean; callbackUrl: string }>
+    Record<SocialProvider, { configured: boolean; callbackUrl: string; clientId?: string }>
   >({
     kakao: { configured: false, callbackUrl: '' },
     naver: { configured: false, callbackUrl: '' },
     google: { configured: false, callbackUrl: '' },
   });
+  const [googleGisReady, setGoogleGisReady] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const googleButtonRef = useRef<HTMLDivElement | null>(null);
   const [socialModal, setSocialModal] = useState<SocialProvider | null>(null);
   const [socialEmail, setSocialEmail] = useState('');
   const [socialName, setSocialName] = useState('');
   const [socialLoading, setSocialLoading] = useState(false);
 
   useEffect(() => {
-    apiRequest<Record<SocialProvider, { configured: boolean; callbackUrl: string }>>(
-      '/auth/oauth/providers',
-      { auth: 'none' },
-    )
+    apiRequest<
+      Record<SocialProvider, { configured: boolean; callbackUrl: string; clientId?: string }>
+    >('/auth/oauth/providers', { auth: 'none' })
       .then((data) => setOauthProviders(data))
       .catch(() => {
         // ignore network error on initial check
       });
   }, []);
+
+  const handleGoogleCredential = useCallback(
+    async (response: GoogleCredentialResponse) => {
+      if (!response.credential) {
+        setError('선택한 Google 계정의 인증 정보를 확인할 수 없습니다.');
+        return;
+      }
+      setError(null);
+      setGoogleLoading(true);
+      try {
+        const res = await apiRequest<{
+          status: 'LOGGED_IN' | 'NEEDS_PHONE_VERIFICATION';
+          provider: SocialProvider;
+          user?: AuthUser;
+          accessToken?: string;
+          refreshToken?: string;
+          socialSignupToken?: string;
+          profile?: { name: string; email: string };
+        }>('/auth/oauth/google/id-token', {
+          method: 'POST',
+          auth: 'none',
+          body: JSON.stringify({ idToken: response.credential }),
+        });
+
+        if (res.status === 'LOGGED_IN' && res.user && res.accessToken && res.refreshToken) {
+          setSession(res.user, res.accessToken, res.refreshToken);
+          router.push('/mypage');
+          return;
+        }
+
+        if (res.status === 'NEEDS_PHONE_VERIFICATION' && res.socialSignupToken) {
+          window.sessionStorage.setItem(
+            'rpm_pending_social',
+            JSON.stringify({
+              provider: res.provider,
+              socialSignupToken: res.socialSignupToken,
+              profile: res.profile ?? { name: '구글회원', email: '' },
+            }),
+          );
+          router.push('/auth/social-complete');
+        }
+      } catch (err) {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : 'Google 계정 로그인 처리 중 오류가 발생했습니다.',
+        );
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [router, setSession],
+  );
+
+  const googleClientId =
+    oauthProviders.google.clientId || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
+
+  useEffect(() => {
+    if (!googleClientId || typeof window === 'undefined') return;
+
+    const initGoogleIdentity = () => {
+      const gsi = window.google?.accounts?.id;
+      if (!gsi) return;
+
+      gsi.initialize({
+        client_id: googleClientId,
+        callback: handleGoogleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        context: 'signin',
+        ux_mode: 'popup',
+        itp_support: true,
+      });
+
+      if (googleButtonRef.current) {
+        googleButtonRef.current.innerHTML = '';
+        gsi.renderButton(googleButtonRef.current, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'rectangular',
+          width: Math.min(360, Math.max(260, googleButtonRef.current.clientWidth || 340)),
+          locale: 'ko',
+        });
+        setGoogleGisReady(true);
+      }
+
+      // PC·스마트폰에 이미 등록된 Google 계정 원탭 선택기 자동 표시
+      gsi.prompt();
+    };
+
+    if (window.google?.accounts?.id) {
+      initGoogleIdentity();
+      return;
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (existingScript) {
+      existingScript.addEventListener('load', initGoogleIdentity);
+      return () => existingScript.removeEventListener('load', initGoogleIdentity);
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGoogleIdentity;
+    document.head.appendChild(script);
+
+    return () => {
+      window.google?.accounts?.id?.cancel?.();
+    };
+  }, [googleClientId, handleGoogleCredential]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,13 +407,13 @@ export default function LoginPage() {
             <div className="h-px flex-1 bg-slate-200" />
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => handleSocialClick('kakao')}
-              className="h-11 rounded-xl bg-[#FEE500] hover:brightness-95 text-[#191919] text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
+              className="h-11 rounded-xl bg-[#FEE500] hover:brightness-95 text-[#191919] text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5"
             >
-              <span>카카오</span>
+              <span>카카오 로그인</span>
               {oauthProviders.kakao.configured && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" title="실서비스 OAuth 연결됨" />
               )}
@@ -262,26 +421,43 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => handleSocialClick('naver')}
-              className="h-11 rounded-xl bg-[#03C75A] hover:brightness-95 text-white text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
+              className="h-11 rounded-xl bg-[#03C75A] hover:brightness-95 text-white text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5"
             >
-              <span>네이버</span>
+              <span>네이버 로그인</span>
               {oauthProviders.naver.configured && (
                 <span className="w-1.5 h-1.5 rounded-full bg-white" title="실서비스 OAuth 연결됨" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => handleSocialClick('google')}
-              className="h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1"
-            >
-              <span>Google</span>
-              {oauthProviders.google.configured && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="실서비스 OAuth 연결됨" />
-              )}
-            </button>
           </div>
+
+          {/* Google 기기 등록 계정 선택 버튼 (GIS One Tap + Account Picker) */}
+          <div className="space-y-1.5">
+            <div
+              ref={googleButtonRef}
+              className={`w-full flex justify-center min-h-[44px] ${googleGisReady ? '' : 'hidden'}`}
+            />
+            {!googleGisReady && (
+              <button
+                type="button"
+                disabled={googleLoading}
+                onClick={() => handleSocialClick('google')}
+                className="w-full h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5"
+              >
+                <span>{googleLoading ? 'Google 계정 확인 중...' : 'Google 계정 선택으로 로그인'}</span>
+                {oauthProviders.google.configured && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="실서비스 OAuth 연결됨" />
+                )}
+              </button>
+            )}
+            {googleLoading && (
+              <p className="text-center text-[11px] font-semibold text-indigo-600">
+                선택하신 Google 계정으로 로그인 처리 중...
+              </p>
+            )}
+          </div>
+
           <p className="text-center text-[11px] text-slate-400">
-            최초 소셜 가입 시 안전한 거래를 위해 휴대폰 본인인증이 진행됩니다.
+            PC·스마트폰에 등록된 Google 계정을 선택할 수 있으며, 최초 가입 시 휴대폰 본인인증이 진행됩니다.
           </p>
         </div>
 

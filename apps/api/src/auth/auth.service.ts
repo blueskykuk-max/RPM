@@ -514,6 +514,14 @@ export class AuthService {
     return JSON.parse(raw);
   }
 
+  async loginWithGoogleIdToken(
+    idToken: string,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ) {
+    const profile = await this.oauthProvider.verifyGoogleIdToken(idToken);
+    return this.resolveSocialProfileLogin(profile, meta);
+  }
+
   private async resolveSocialProfileLogin(
     profile: OAuthUserProfile,
     meta?: { userAgent?: string; ipAddress?: string },

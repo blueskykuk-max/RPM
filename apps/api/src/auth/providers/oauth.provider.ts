@@ -99,10 +99,14 @@ export class OAuthProviderService {
           {
             configured: this.isConfigured(p),
             callbackUrl: cfg.redirectUri,
+            ...(p === 'google' && cfg.clientId ? { clientId: cfg.clientId } : {}),
           },
         ];
       }),
-    ) as Record<OAuthProviderName, { configured: boolean; callbackUrl: string }>;
+    ) as Record<
+      OAuthProviderName,
+      { configured: boolean; callbackUrl: string; clientId?: string }
+    >;
   }
 
   buildAuthorizeUrl(provider: OAuthProviderName, state: string, apiOrigin?: string): string {
@@ -201,6 +205,51 @@ export class OAuthProviderService {
     }
 
     return this.parseProfile(provider, profileJson);
+  }
+
+  async verifyGoogleIdToken(idToken: string): Promise<OAuthUserProfile> {
+    const cfg = this.getProviderConfig('google');
+    if (!cfg.clientId) {
+      throw new BadRequestException({
+        code: 'OAUTH_PROVIDER_NOT_CONFIGURED',
+        message: 'GOOGLE_CLIENT_ID가 .env에 설정되지 않았습니다.',
+      });
+    }
+
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { method: 'GET' },
+    );
+
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || typeof payload.sub !== 'string' || !payload.sub) {
+      throw new BadRequestException({
+        code: 'INVALID_GOOGLE_ID_TOKEN',
+        message: '유효하지 않거나 만료된 Google 계정 인증 토큰입니다.',
+      });
+    }
+
+    if (payload.aud !== cfg.clientId) {
+      throw new BadRequestException({
+        code: 'GOOGLE_TOKEN_AUDIENCE_MISMATCH',
+        message: 'Google 클라이언트 ID가 일치하지 않습니다.',
+      });
+    }
+
+    const id = payload.sub;
+    const name =
+      (typeof payload.name === 'string' && payload.name) ||
+      (typeof payload.given_name === 'string' && payload.given_name) ||
+      '구글회원';
+    const email =
+      (typeof payload.email === 'string' && payload.email) || `google_${id}@google.local`;
+
+    return {
+      provider: 'google',
+      socialId: id,
+      name,
+      email,
+    };
   }
 
   private parseProfile(

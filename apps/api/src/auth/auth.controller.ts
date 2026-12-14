@@ -16,6 +16,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import {
   CompleteSocialRegistrationDto,
+  GoogleIdTokenDto,
   LoginDto,
   OAuthExchangeDto,
   RefreshTokenDto,
@@ -139,6 +140,16 @@ export class AuthController {
   @ApiOperation({ summary: 'OAuth 콜백 1회성 교환 코드로 로그인 세션 또는 휴대폰 인증 토큰 수신' })
   exchangeOAuthCode(@Body() dto: OAuthExchangeDto) {
     return this.authService.exchangeOAuthCode(dto.exchangeCode);
+  }
+
+  @Post('oauth/google/id-token')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Google Identity Services(원탭/계정 선택기) ID Token 로그인' })
+  loginWithGoogleIdToken(@Body() dto: GoogleIdTokenDto, @Req() req: Request) {
+    return this.authService.loginWithGoogleIdToken(dto.idToken, {
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
   }
 
   @Post('social/complete-registration')

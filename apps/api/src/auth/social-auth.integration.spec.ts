@@ -185,4 +185,46 @@ describe('Social Login with Mandatory Phone OTP Verification (Real PostgreSQL)',
       }
     }
   });
+
+  it('verifies Google Identity Services ID token and prompts phone verification for new Google users', async () => {
+    const prevGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id.apps.googleusercontent.com';
+
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('oauth2.googleapis.com/tokeninfo')) {
+        return new Response(
+          JSON.stringify({
+            sub: 'google_gis_sub_777',
+            aud: 'test-google-client-id.apps.googleusercontent.com',
+            email: 'gisuser@gmail.com',
+            name: '홍길동',
+            email_verified: 'true',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return originalFetch(input);
+    }) as typeof fetch;
+
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/oauth/google/id-token')
+        .send({ idToken: 'mock-gis-id-token-jwt' })
+        .expect(200);
+
+      expect(res.body.data.status).toBe('NEEDS_PHONE_VERIFICATION');
+      expect(res.body.data.provider).toBe('google');
+      expect(res.body.data.profile.name).toBe('홍길동');
+      expect(res.body.data.socialSignupToken).toBeTruthy();
+    } finally {
+      global.fetch = originalFetch;
+      if (prevGoogleClientId === undefined) {
+        delete process.env.GOOGLE_CLIENT_ID;
+      } else {
+        process.env.GOOGLE_CLIENT_ID = prevGoogleClientId;
+      }
+    }
+  });
 });

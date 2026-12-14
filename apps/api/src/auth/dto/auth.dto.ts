@@ -207,3 +207,10 @@ export class OAuthExchangeDto {
   @IsNotEmpty({ message: 'OAuth 교환 코드가 필요합니다.' })
   exchangeCode: string;
 }
+
+export class GoogleIdTokenDto {
+  @ApiProperty({ description: 'Google Identity Services(One Tap / 계정 선택기)에서 발급받은 ID Token (credential)' })
+  @IsString()
+  @IsNotEmpty({ message: 'Google ID 토큰이 필요합니다.' })
+  idToken: string;
+}
