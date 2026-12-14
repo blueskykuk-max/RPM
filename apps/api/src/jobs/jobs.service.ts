@@ -180,7 +180,7 @@ export class JobsService {
           : {}),
       },
       include: {
-        category: true,
+        category: { include: { parent: true } },
         location: true,
         requirements: true,
       },
@@ -488,7 +488,7 @@ export class JobsService {
           ST_SetSRID(ST_MakePoint(${params.longitude}, ${params.latitude}), 4326)::geography,
           ${radiusMeters}
         )
-        AND (${params.categoryId ?? null}::text IS NULL OR jp.category_id = ${params.categoryId ?? null})
+        AND (${params.categoryId ?? null}::text IS NULL OR jp.category_id = ${params.categoryId ?? null} OR jc.parent_id = ${params.categoryId ?? null})
         AND (${params.workDate ?? null}::text IS NULL OR jp.work_date = ${params.workDate ?? null}::date)
         AND (${params.minWage ?? null}::int IS NULL OR jp.wage_amount >= ${params.minWage ?? null}::int)
         AND (${params.maxWage ?? null}::int IS NULL OR jp.wage_amount <= ${params.maxWage ?? null}::int)

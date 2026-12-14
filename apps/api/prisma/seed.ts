@@ -4,12 +4,85 @@ import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 export const SEED_CATEGORIES = [
-  { code: 'FOOD_CAFE', name: '식당/카페', icon: 'utensils', sortOrder: 1 },
-  { code: 'CONSTRUCTION', name: '건설/공사', icon: 'hard-hat', sortOrder: 2 },
-  { code: 'CLEANING', name: '청소/정리', icon: 'sparkles', sortOrder: 3 },
-  { code: 'LOGISTICS', name: '물류/운반', icon: 'truck', sortOrder: 4 },
-  { code: 'EVENT_STAFF', name: '행사/진행', icon: 'megaphone', sortOrder: 5 },
-  { code: 'ERRAND_LIFE', name: '심부름/생활지원', icon: 'hand-helping', sortOrder: 6 },
+  {
+    code: 'FOOD_CAFE',
+    name: '식당/카페',
+    icon: 'utensils',
+    sortOrder: 1,
+    children: [
+      { code: 'FOOD_HALL_SERVING', name: '홀서빙·테이블 정리', sortOrder: 1 },
+      { code: 'FOOD_KITCHEN_PREP', name: '주방보조·재료 손질', sortOrder: 2 },
+      { code: 'FOOD_DISHWASHING', name: '설거지·주방 마감청소', sortOrder: 3 },
+      { code: 'FOOD_BARISTA', name: '음료 제조·바리스타 보조', sortOrder: 4 },
+      { code: 'FOOD_CASHIER', name: '카운터·포스(POS) 응대', sortOrder: 5 },
+    ],
+  },
+  {
+    code: 'CONSTRUCTION',
+    name: '건설/공사',
+    icon: 'hard-hat',
+    sortOrder: 2,
+    children: [
+      { code: 'CONST_MATERIAL_CARRY', name: '현장 자재 운반·곰방', sortOrder: 1 },
+      { code: 'CONST_DEMOLITION_CLEAN', name: '철거·폐기물 정리', sortOrder: 2 },
+      { code: 'CONST_SIGNALMAN', name: '신호수·현장 안전유도', sortOrder: 3 },
+      { code: 'CONST_PAINTING_HELPER', name: '도장·페인트·방수 보조', sortOrder: 4 },
+      { code: 'CONST_SKILLED_HELPER', name: '타일·목공·설비 조공', sortOrder: 5 },
+      { code: 'CONST_FINISH_CLEAN', name: '준공·현장 마감 정리', sortOrder: 6 },
+    ],
+  },
+  {
+    code: 'CLEANING',
+    name: '청소/정리',
+    icon: 'sparkles',
+    sortOrder: 3,
+    children: [
+      { code: 'CLEAN_MOVE_IN', name: '입주·이사 청소', sortOrder: 1 },
+      { code: 'CLEAN_OFFICE_STORE', name: '사무실·상가 청소', sortOrder: 2 },
+      { code: 'CLEAN_HOME_ORGANIZE', name: '원룸·가정집 정리수납', sortOrder: 3 },
+      { code: 'CLEAN_WINDOW_EXTERIOR', name: '외벽·유리창·간판 청소', sortOrder: 4 },
+      { code: 'CLEAN_EVENT_CLEANUP', name: '행사장·공연장 철수 청소', sortOrder: 5 },
+    ],
+  },
+  {
+    code: 'LOGISTICS',
+    name: '물류/운반',
+    icon: 'truck',
+    sortOrder: 4,
+    children: [
+      { code: 'LOG_LOADING_UNLOADING', name: '택배·화물 상하차', sortOrder: 1 },
+      { code: 'LOG_PICKING_SORTING', name: '물류센터 피킹·분류·검수', sortOrder: 2 },
+      { code: 'LOG_PACKING_LABEL', name: '상품 포장·라벨링·패킹', sortOrder: 3 },
+      { code: 'LOG_MOVING_HELPER', name: '이삿짐 운반·포장이사 보조', sortOrder: 4 },
+      { code: 'LOG_FORKLIFT', name: '지게차·전동파렛트 운반', sortOrder: 5 },
+    ],
+  },
+  {
+    code: 'EVENT_STAFF',
+    name: '행사/진행',
+    icon: 'megaphone',
+    sortOrder: 5,
+    children: [
+      { code: 'EVENT_GUIDE_USHER', name: '행사장 안내·입장객 동선 관리', sortOrder: 1 },
+      { code: 'EVENT_BOOTH_PROMO', name: '팝업스토어·부스 판매/홍보', sortOrder: 2 },
+      { code: 'EVENT_STAGE_SETUP', name: '무대·부스 설치 및 철거', sortOrder: 3 },
+      { code: 'EVENT_PARKING_GUIDE', name: '주차 안내·차량 유도', sortOrder: 4 },
+      { code: 'EVENT_FLYER_SAMPLING', name: '전단지·샘플링 배포', sortOrder: 5 },
+    ],
+  },
+  {
+    code: 'ERRAND_LIFE',
+    name: '심부름/생활지원',
+    icon: 'hand-helping',
+    sortOrder: 6,
+    children: [
+      { code: 'ERRAND_FURNITURE_ASSEMBLY', name: '가구 조립·설치·재배치', sortOrder: 1 },
+      { code: 'ERRAND_DELIVERY_PICKUP', name: '문서·물품 심부름·대리 수령', sortOrder: 2 },
+      { code: 'ERRAND_LINE_WAITING', name: '줄서기·대기 대행', sortOrder: 3 },
+      { code: 'ERRAND_FARM_HELPER', name: '농촌 일손 돕기·수확/선별', sortOrder: 4 },
+      { code: 'ERRAND_PET_CARE', name: '반려동물 산책·돌봄 지원', sortOrder: 5 },
+    ],
+  },
 ];
 
 export const SEED_SYSTEM_SETTINGS = [
@@ -19,7 +92,7 @@ export const SEED_SYSTEM_SETTINGS = [
       year: 2026,
       hourlyWageKrw: 10320,
       effectiveFrom: '2026-01-01',
-      enforcementMode: 'BLOCK', // BLOCK | ADMIN_REVIEW
+      enforcementMode: 'BLOCK',
     },
     description: '2026년 대한민국 법정 최저임금 기준 (관리자 연도별 관리)',
   },
@@ -58,14 +131,39 @@ export const SEED_SYSTEM_SETTINGS = [
 ];
 
 async function main() {
-  console.log('Seeding RPM database...');
+  console.log('Seeding RPM database (2-level task categories)...');
 
   for (const cat of SEED_CATEGORIES) {
-    await prisma.jobCategory.upsert({
+    const parent = await prisma.jobCategory.upsert({
       where: { code: cat.code },
-      update: { name: cat.name, icon: cat.icon, sortOrder: cat.sortOrder },
-      create: cat,
+      update: { name: cat.name, icon: cat.icon, sortOrder: cat.sortOrder, level: 1, parentId: null },
+      create: {
+        code: cat.code,
+        name: cat.name,
+        icon: cat.icon,
+        sortOrder: cat.sortOrder,
+        level: 1,
+      },
     });
+
+    for (const child of cat.children) {
+      await prisma.jobCategory.upsert({
+        where: { code: child.code },
+        update: {
+          name: child.name,
+          sortOrder: child.sortOrder,
+          level: 2,
+          parentId: parent.id,
+        },
+        create: {
+          code: child.code,
+          name: child.name,
+          sortOrder: child.sortOrder,
+          level: 2,
+          parentId: parent.id,
+        },
+      });
+    }
   }
 
   for (const setting of SEED_SYSTEM_SETTINGS) {
@@ -92,7 +190,7 @@ async function main() {
     },
   });
 
-  console.log('RPM database seed completed.');
+  console.log('RPM database seed completed (6 Level-1 + 31 Level-2 task categories).');
 }
 
 if (require.main === module) {

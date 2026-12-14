@@ -8,7 +8,13 @@ export class ProfilesService {
 
   async listCategories() {
     return this.prisma.jobCategory.findMany({
-      where: { isActive: true },
+      where: { isActive: true, level: 1, parentId: null },
+      include: {
+        children: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
       orderBy: { sortOrder: 'asc' },
     });
   }

@@ -3,14 +3,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { JobPostStatus, WageType } from '@rpm/shared';
-import { Copy, MapPin, Save, Send } from 'lucide-react';
+import { Check, ChevronRight, Copy, Layers, MapPin, Save, Send } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { ApiError, apiRequest } from '@/lib/api-client';
 
-interface CategoryItem {
+interface SubCategoryItem {
   id: string;
   code: string;
   name: string;
+  level: number;
+  parentId: string | null;
+}
+
+interface ParentCategoryItem {
+  id: string;
+  code: string;
+  name: string;
+  icon?: string | null;
+  children: SubCategoryItem[];
 }
 
 interface PreviousJobItem {
@@ -33,11 +43,13 @@ interface PreviousJobItem {
 
 export default function NewJobPage() {
   const router = useRouter();
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [categories, setCategories] = useState<ParentCategoryItem[]>([]);
   const [previousJobs, setPreviousJobs] = useState<PreviousJobItem[]>([]);
 
-  const [title, setTitle] = useState('');
+  const [selectedParentId, setSelectedParentId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+
+  const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState('09:00');
@@ -45,7 +57,7 @@ export default function NewJobPage() {
   const [breakMinutes, setBreakMinutes] = useState(60);
   const [recruitCount, setRecruitCount] = useState(1);
   const [wageType, setWageType] = useState<WageType>(WageType.DAILY);
-  const [wageAmount, setWageAmount] = useState(120000);
+  const [wageAmount, setWageAmount] = useState(130000);
   const [payDayRule, setPayDayRule] = useState('당일 지급');
   const [payMethod, setPayMethod] = useState('계좌이체');
   const [beginnerOk, setBeginnerOk] = useState(true);
@@ -62,10 +74,13 @@ export default function NewJobPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    apiRequest<CategoryItem[]>('/categories', { method: 'GET', auth: 'none' })
+    apiRequest<ParentCategoryItem[]>('/categories', { method: 'GET', auth: 'none' })
       .then((cats) => {
         setCategories(cats);
-        if (cats.length > 0) setCategoryId(cats[0].id);
+        if (cats.length > 0) {
+          setSelectedParentId(cats[0].id);
+          setCategoryId(cats[0].children?.[0]?.id ?? cats[0].id);
+        }
       })
       .catch(() => undefined);
 
@@ -73,6 +88,25 @@ export default function NewJobPage() {
       .then((res) => setPreviousJobs(res.items))
       .catch(() => undefined);
   }, []);
+
+  const activeParent = useMemo(
+    () => categories.find((c) => c.id === selectedParentId) ?? categories[0] ?? null,
+    [categories, selectedParentId],
+  );
+
+  const activeSubTask = useMemo(
+    () => activeParent?.children?.find((sub) => sub.id === categoryId) ?? null,
+    [activeParent, categoryId],
+  );
+
+  const handleSelectParent = (parent: ParentCategoryItem) => {
+    setSelectedParentId(parent.id);
+    if (parent.children && parent.children.length > 0) {
+      setCategoryId(parent.children[0].id);
+    } else {
+      setCategoryId(parent.id);
+    }
+  };
 
   const hourlyEstimate = useMemo(() => {
     const [sh, sm] = startTime.split(':').map(Number);
@@ -112,6 +146,13 @@ export default function NewJobPage() {
 
   const handleCopyPrevious = (job: PreviousJobItem) => {
     setTitle(`${job.title} (복사)`);
+    // 이전 공고의 categoryId가 2단계인 경우 해당 1단계 부모를 자동 선택
+    const matchedParent = categories.find(
+      (p) => p.id === job.categoryId || p.children.some((sub) => sub.id === job.categoryId),
+    );
+    if (matchedParent) {
+      setSelectedParentId(matchedParent.id);
+    }
     setCategoryId(job.categoryId);
     setDescription(job.description);
     setStartTime(job.startTime);
@@ -134,6 +175,10 @@ export default function NewJobPage() {
 
   const submitJob = async (status: JobPostStatus) => {
     setError(null);
+    if (!categoryId) {
+      setError('1단계 업종과 2단계 구체적인 수행 업무를 선택해 주세요.');
+      return;
+    }
     setSubmitting(true);
     try {
       await apiRequest('/jobs', {
@@ -175,25 +220,25 @@ export default function NewJobPage() {
   return (
     <MobileShell headerTitle="구인등록">
       <div className="p-5 space-y-5">
-        <div className="space-y-1">
-          <h1 className="text-lg font-bold text-slate-900">새 구인정보 등록</h1>
+        <div className="space-y-1 px-0.5">
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">새 구인정보 등록</h1>
           <p className="text-xs text-slate-500">
-            법정 최저임금(2026년 시급 10,320원) 이상 조건만 모집 등록이 가능합니다.
+            실제 수행할 업무를 2단계로 정확히 선택하고, 2026년 최저임금(시급 10,320원) 이상으로 등록하세요.
           </p>
         </div>
 
         {previousJobs.length > 0 && (
-          <section className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-            <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-              <Copy className="w-3.5 h-3.5" /> 이전 구인 복사
+          <section className="rpm-card-soft p-3.5 space-y-2">
+            <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <Copy className="w-3.5 h-3.5 text-indigo-600" /> 이전 구인 빠르게 불러오기
             </p>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
               {previousJobs.map((job) => (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => handleCopyPrevious(job)}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 whitespace-nowrap hover:border-blue-400"
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-400 transition-colors"
                 >
                   {job.title}
                 </button>
@@ -203,7 +248,7 @@ export default function NewJobPage() {
         )}
 
         {error && (
-          <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+          <div role="alert" className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
             {error}
           </div>
         )}
@@ -215,110 +260,178 @@ export default function NewJobPage() {
           }}
           className="space-y-4"
         >
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">구인 제목 *</label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="예: 강남역 카페 주말 홀서빙 일용직 모집"
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">업무 카테고리 *</label>
-              <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full h-10 px-2.5 rounded-lg border border-slate-300 text-xs"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+          {/* 2단계 수행 업무 카테고리 선택 */}
+          <section className="rpm-card p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-indigo-600" />
+                수행 업무 분류 (2단계 선택) *
+              </span>
+              {activeParent && activeSubTask && (
+                <span className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                  {activeParent.name}
+                  <ChevronRight className="w-3 h-3" />
+                  {activeSubTask.name}
+                </span>
+              )}
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">모집 인원 *</label>
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={recruitCount}
-                onChange={(e) => setRecruitCount(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
-              />
+
+            {/* 1단계: 대분류 */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-500">1단계 · 업종 대분류</p>
+              <div className="grid grid-cols-3 gap-2">
+                {categories.map((parent) => {
+                  const isSelected = parent.id === selectedParentId;
+                  return (
+                    <button
+                      key={parent.id}
+                      type="button"
+                      onClick={() => handleSelectParent(parent)}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition-all ${
+                        isSelected
+                          ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                          : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {parent.name}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">상세 업무내용 *</label>
-            <textarea
-              required
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="주요 업무, 복장, 준비물 등을 상세히 입력해 주세요."
-              className="w-full p-3 rounded-lg border border-slate-300 text-xs"
-            />
-          </div>
+            {/* 2단계: 구체적인 수행 업무 */}
+            {activeParent && activeParent.children.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <p className="text-[11px] font-bold text-indigo-700">
+                  2단계 · 실제 수행 업무 선택 ({activeParent.name})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {activeParent.children.map((sub) => {
+                    const isSelected = sub.id === categoryId;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setCategoryId(sub.id)}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition-all ${
+                          isSelected
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-800 shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                        {sub.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
 
-          <div className="grid grid-cols-2 gap-2">
+          {/* 기본 공고 정보 */}
+          <section className="rpm-card p-4 space-y-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">작업 날짜 *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">구인 제목 *</label>
               <input
-                type="date"
+                type="text"
                 required
-                value={workDate}
-                onChange={(e) => setWorkDate(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="예: 강남역 브런치 카페 주말 홀서빙 일용직 모집"
+                className="rpm-input h-11 px-3.5 text-xs font-medium"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">휴게시간(분) *</label>
-              <input
-                type="number"
-                min={0}
-                max={480}
-                value={breakMinutes}
-                onChange={(e) => setBreakMinutes(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">시작 시간 *</label>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">상세 업무내용 *</label>
+              <textarea
+                required
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="현장에서 수행할 구체적인 작업, 복장, 준비물 등을 입력해 주세요."
+                className="rpm-input p-3.5 text-xs font-medium"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">종료 시간 *</label>
-              <input
-                type="time"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-xs"
-              />
-            </div>
-          </div>
 
-          {/* 급여 및 환산 시급 */}
-          <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">작업 날짜 *</label>
+                <input
+                  type="date"
+                  required
+                  value={workDate}
+                  onChange={(e) => setWorkDate(e.target.value)}
+                  className="rpm-input h-10 px-3 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">모집 인원 *</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={recruitCount}
+                  onChange={(e) => setRecruitCount(Number(e.target.value))}
+                  className="rpm-input h-10 px-3 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">시작 시간 *</label>
+                <input
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className="rpm-input h-10 px-2.5 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">종료 시간 *</label>
+                <input
+                  type="time"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  className="rpm-input h-10 px-2.5 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">휴게(분) *</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={480}
+                  value={breakMinutes}
+                  onChange={(e) => setBreakMinutes(Number(e.target.value))}
+                  className="rpm-input h-10 px-2.5 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 급여 및 최저임금 검증 카드 */}
+          <section className="rpm-card p-4 space-y-3 border-indigo-200/70">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900">급여 조건</span>
+              <span
+                className={`text-xs font-extrabold tabular-nums ${
+                  hourlyEstimate >= 10320 ? 'text-indigo-700' : 'text-rose-600'
+                }`}
+              >
+                환산 시급 {hourlyEstimate.toLocaleString()}원
+                {hourlyEstimate < 10320 && ' (최저임금 미달)'}
+              </span>
+            </div>
+
             <div className="grid grid-cols-3 gap-2">
               <select
                 value={wageType}
                 onChange={(e) => setWageType(e.target.value as WageType)}
-                className="h-10 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                className="rpm-input h-11 px-2.5 text-xs font-bold"
               >
                 <option value={WageType.HOURLY}>시급</option>
                 <option value={WageType.DAILY}>일급</option>
@@ -329,41 +442,31 @@ export default function NewJobPage() {
                 min={1}
                 value={wageAmount}
                 onChange={(e) => setWageAmount(Number(e.target.value))}
-                className="col-span-2 h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs"
+                className="rpm-input col-span-2 h-11 px-3.5 text-sm font-bold tabular-nums"
               />
             </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-600">환산 시급</span>
-              <span
-                className={`font-bold ${
-                  hourlyEstimate >= 10320 ? 'text-blue-700' : 'text-red-600'
-                }`}
-              >
-                {hourlyEstimate.toLocaleString()}원 / 시간
-                {hourlyEstimate < 10320 && ' (최저임금 미달)'}
-              </span>
-            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
                 value={payDayRule}
                 onChange={(e) => setPayDayRule(e.target.value)}
                 placeholder="지급일 (예: 당일 지급)"
-                className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                className="rpm-input h-10 px-3 text-xs"
               />
               <input
                 type="text"
                 value={payMethod}
                 onChange={(e) => setPayMethod(e.target.value)}
                 placeholder="지급방식 (계좌이체)"
-                className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                className="rpm-input h-10 px-3 text-xs"
               />
             </div>
-          </div>
+          </section>
 
-          {/* 작업 장소 */}
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-700">작업 장소 *</label>
+          {/* 작업 장소 및 복지 조건 */}
+          <section className="rpm-card p-4 space-y-3">
+            <label className="block text-xs font-extrabold text-slate-900">작업 장소 *</label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -371,59 +474,69 @@ export default function NewJobPage() {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="예: 서울 강남구 역삼동"
-                className="flex-1 h-10 px-3 rounded-lg border border-slate-300 text-xs"
+                className="rpm-input flex-1 h-11 px-3.5 text-xs font-medium"
               />
               <button
                 type="button"
                 onClick={handleGeocode}
-                className="px-3 h-10 rounded-lg bg-slate-900 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+                className="rpm-btn-dark px-3.5 h-11 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
               >
                 <MapPin className="w-3.5 h-3.5" /> 좌표찾기
               </button>
             </div>
-            {geoMsg && <p className="text-[11px] text-emerald-600">{geoMsg}</p>}
+            {geoMsg && <p className="text-[11px] font-semibold text-emerald-700">{geoMsg}</p>}
             <input
               type="text"
               value={detailAddress}
               onChange={(e) => setDetailAddress(e.target.value)}
               placeholder="상세 주소 (예: 2층 201호)"
-              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
+              className="rpm-input h-10 px-3.5 text-xs"
             />
-          </div>
 
-          {/* 선택 조건 */}
-          <div className="flex flex-wrap gap-4 text-xs text-slate-700">
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={beginnerOk} onChange={(e) => setBeginnerOk(e.target.checked)} />
-              초보 가능
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={mealProvided} onChange={(e) => setMealProvided(e.target.checked)} />
-              식사 제공
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={transportSupport}
-                onChange={(e) => setTransportSupport(e.target.checked)}
-              />
-              교통비 지원
-            </label>
-          </div>
+            <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-100 text-xs font-medium text-slate-700">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={beginnerOk}
+                  onChange={(e) => setBeginnerOk(e.target.checked)}
+                  className="w-4 h-4 accent-indigo-600"
+                />
+                초보 가능
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mealProvided}
+                  onChange={(e) => setMealProvided(e.target.checked)}
+                  className="w-4 h-4 accent-indigo-600"
+                />
+                식사 제공
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transportSupport}
+                  onChange={(e) => setTransportSupport(e.target.checked)}
+                  className="w-4 h-4 accent-indigo-600"
+                />
+                교통비 지원
+              </label>
+            </div>
+          </section>
 
-          <div className="grid grid-cols-3 gap-2 pt-2">
+          <div className="grid grid-cols-3 gap-2.5 pt-1">
             <button
               type="button"
               disabled={submitting}
               onClick={() => submitJob(JobPostStatus.DRAFT)}
-              className="h-12 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1"
+              className="h-12 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-50"
             >
               <Save className="w-4 h-4" /> 임시저장
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="col-span-2 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:bg-slate-300"
+              className="rpm-btn-primary col-span-2 h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
             >
               <Send className="w-4 h-4" /> {submitting ? '등록 중...' : '구인정보 등록하기'}
             </button>

@@ -326,18 +326,23 @@ model EmployerProfile {
 // ==========================================
 
 model JobCategory {
-  id        String   @id @default(uuid())
-  code      String   @unique @db.VarChar(30)
-  name      String   @db.VarChar(50)
-  icon      String?  @db.VarChar(50)
-  sortOrder Int      @default(0) @map("sort_order")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id        String        @id @default(uuid())
+  parentId  String?       @map("parent_id")
+  level     Int           @default(1)
+  code      String        @unique @db.VarChar(40)
+  name      String        @db.VarChar(60)
+  icon      String?       @db.VarChar(50)
+  sortOrder Int           @default(0) @map("sort_order")
+  isActive  Boolean       @default(true) @map("is_active")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
 
+  parent           JobCategory?     @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children         JobCategory[]    @relation("CategoryHierarchy")
   jobPosts         JobPost[]
   workerCategories WorkerCategory[]
 
+  @@index([parentId, sortOrder])
   @@map("job_categories")
 }
 
