@@ -11,8 +11,8 @@ import {
 } from '@/lib/server-auth';
 import {
   APPLICATIONS_COOKIE,
+  getAllVercelJobs,
   StoredVercelApplication,
-  VERCEL_SAMPLE_JOBS,
 } from '@/lib/vercel-jobs-store';
 
 export async function GET(
@@ -62,7 +62,7 @@ export async function POST(
   }
 
   const { jobId } = await context.params;
-  const job = VERCEL_SAMPLE_JOBS.find((j) => j.id === jobId);
+  const job = getAllVercelJobs(req).find((j) => j.id === jobId);
   if (!job) {
     return errorResponse('JOB_NOT_FOUND', '구인정보를 찾을 수 없습니다.', 404);
   }

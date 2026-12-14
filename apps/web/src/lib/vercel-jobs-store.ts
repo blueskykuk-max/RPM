@@ -1,6 +1,9 @@
-import { ApplicationStatus, WageType } from '@rpm/shared';
+import { NextRequest, NextResponse } from 'next/server';
+import { ApplicationStatus, JobPostStatus, WageType } from '@rpm/shared';
+import { isHttpsRequest, signPayload, verifyPayload } from './server-auth';
 
 export const APPLICATIONS_COOKIE = 'rpm_applications_store';
+export const JOBS_COOKIE = 'rpm_jobs_store';
 
 export interface StoredVercelApplication {
   id: string;
@@ -8,6 +11,32 @@ export interface StoredVercelApplication {
   jobPostId: string;
   status: ApplicationStatus;
   message: string | null;
+  createdAt: string;
+}
+
+export interface StoredVercelJob {
+  id: string;
+  employerId: string;
+  employerName: string;
+  title: string;
+  categoryId: string;
+  description: string;
+  workDate: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  recruitCount: number;
+  wageType: WageType;
+  wageAmount: number;
+  payDayRule: string;
+  payMethod: string;
+  beginnerOk: boolean;
+  isSameDay: boolean;
+  mealProvided: boolean;
+  transportSupport: boolean;
+  status: JobPostStatus;
+  category: { id: string; code: string; name: string; parentId?: string | null };
+  location: { address: string; detailAddress?: string | null; latitude: number; longitude: number };
   createdAt: string;
 }
 
@@ -167,4 +196,44 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return Number((2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
+}
+
+export function findVercelCategory(categoryId: string) {
+  for (const parent of VERCEL_CATEGORIES) {
+    if (parent.id === categoryId) {
+      return { id: parent.id, code: parent.code, name: parent.name, parentId: null };
+    }
+    const sub = parent.children.find((c) => c.id === categoryId);
+    if (sub) {
+      return { id: sub.id, code: sub.code, name: sub.name, parentId: parent.id };
+    }
+  }
+  const first = VERCEL_CATEGORIES[0];
+  return { id: first.id, code: first.code, name: first.name, parentId: null };
+}
+
+export function readCustomJobsFromRequest(req: NextRequest): StoredVercelJob[] {
+  const raw = req.cookies.get(JOBS_COOKIE)?.value;
+  if (!raw) return [];
+  const verified = verifyPayload<{ items: StoredVercelJob[] }>(raw);
+  return verified && Array.isArray(verified.items) ? verified.items : [];
+}
+
+export function writeCustomJobsToResponse(
+  res: NextResponse,
+  jobs: StoredVercelJob[],
+  req?: NextRequest,
+) {
+  res.cookies.set(JOBS_COOKIE, signPayload({ items: jobs.slice(0, 12) }, 60 * 60 * 24 * 30), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttpsRequest(req),
+    path: '/',
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+export function getAllVercelJobs(req: NextRequest): VercelNearbyJob[] {
+  const custom = readCustomJobsFromRequest(req).filter((j) => j.status === JobPostStatus.OPEN);
+  return [...custom, ...VERCEL_SAMPLE_JOBS];
 }

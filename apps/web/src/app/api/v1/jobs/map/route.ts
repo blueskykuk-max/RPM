@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { okResponse } from '@/lib/server-auth';
-import { haversineKm, VERCEL_SAMPLE_JOBS } from '@/lib/vercel-jobs-store';
+import { getAllVercelJobs, haversineKm } from '@/lib/vercel-jobs-store';
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
   const longitude = Number(sp.get('longitude') ?? 127.0276);
   const radius = Number(sp.get('radius') ?? 5);
 
-  const items = VERCEL_SAMPLE_JOBS.map((job) => ({
+  const items = getAllVercelJobs(req).map((job) => ({
     ...job,
     distanceKm: haversineKm(latitude, longitude, job.location.latitude, job.location.longitude),
   })).filter((job) => job.distanceKm <= radius);
