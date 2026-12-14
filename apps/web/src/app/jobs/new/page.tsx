@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { JobPostStatus, WageType } from '@rpm/shared';
 import { Check, ChevronRight, Copy, Layers, MapPin, Save, Send } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
@@ -41,10 +41,15 @@ interface PreviousJobItem {
   location?: { address: string; detailAddress?: string | null; latitude: number; longitude: number } | null;
 }
 
-export default function NewJobPage() {
+function NewJobPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editJobId = searchParams.get('edit');
+  const isEditMode = Boolean(editJobId);
+
   const [categories, setCategories] = useState<ParentCategoryItem[]>([]);
   const [previousJobs, setPreviousJobs] = useState<PreviousJobItem[]>([]);
+  const [loadingEdit, setLoadingEdit] = useState(Boolean(editJobId));
 
   const [selectedParentId, setSelectedParentId] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -79,17 +84,64 @@ export default function NewJobPage() {
     apiRequest<ParentCategoryItem[]>('/categories', { method: 'GET', auth: 'none' })
       .then((cats) => {
         setCategories(cats);
-        if (cats.length > 0) {
+        if (cats.length > 0 && !editJobId) {
           setSelectedParentId(cats[0].id);
           setCategoryId(cats[0].children?.[0]?.id ?? cats[0].id);
         }
       })
       .catch(() => undefined);
 
-    apiRequest<{ items: PreviousJobItem[] }>('/jobs/mine?size=5', { method: 'GET', auth: 'user' })
-      .then((res) => setPreviousJobs(res.items))
-      .catch(() => undefined);
-  }, []);
+    if (!editJobId) {
+      apiRequest<{ items: PreviousJobItem[] }>('/jobs/mine?size=5', { method: 'GET', auth: 'user' })
+        .then((res) => setPreviousJobs(res.items))
+        .catch(() => undefined);
+    }
+  }, [editJobId]);
+
+  useEffect(() => {
+    if (!editJobId) return;
+    setLoadingEdit(true);
+    apiRequest<PreviousJobItem & { workDate: string }>(`/jobs/${editJobId}`, {
+      method: 'GET',
+      auth: 'user',
+    })
+      .then((job) => {
+        setTitle(job.title);
+        setCategoryId(job.categoryId);
+        setDescription(job.description);
+        setWorkDate(job.workDate.slice(0, 10));
+        setStartTime(job.startTime);
+        setEndTime(job.endTime);
+        setBreakMinutes(job.breakMinutes);
+        setRecruitCount(job.recruitCount);
+        setWageType(job.wageType);
+        setWageAmount(job.wageAmount);
+        setPayDayRule(job.payDayRule);
+        setPayMethod(job.payMethod);
+        setBeginnerOk(job.beginnerOk);
+        setMealProvided(job.mealProvided);
+        if (job.location) {
+          setAddress(job.location.address);
+          setDetailAddress(job.location.detailAddress ?? '');
+          setLatitude(job.location.latitude);
+          setLongitude(job.location.longitude);
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof ApiError ? err.message : '수정할 구인정보를 불러오지 못했습니다.');
+      })
+      .finally(() => setLoadingEdit(false));
+  }, [editJobId]);
+
+  useEffect(() => {
+    if (!categoryId || categories.length === 0) return;
+    const matchedParent = categories.find(
+      (p) => p.id === categoryId || p.children.some((sub) => sub.id === categoryId),
+    );
+    if (matchedParent) {
+      setSelectedParentId(matchedParent.id);
+    }
+  }, [categoryId, categories]);
 
   const activeParent = useMemo(
     () => categories.find((c) => c.id === selectedParentId) ?? categories[0] ?? null,
@@ -218,51 +270,97 @@ export default function NewJobPage() {
     }
     setSubmitting(true);
     try {
-      await apiRequest('/jobs', {
-        method: 'POST',
-        auth: 'user',
-        body: JSON.stringify({
-          title,
-          categoryId,
-          description,
-          workDate,
-          startTime,
-          endTime,
-          breakMinutes: Number(breakMinutes),
-          recruitCount: Number(recruitCount),
-          wageType,
-          wageAmount: Number(wageAmount),
-          payDayRule,
-          payMethod,
-          beginnerOk,
-          mealProvided,
-          transportSupport,
-          status,
-          location: {
-            address,
-            detailAddress: detailAddress || undefined,
-            latitude,
-            longitude,
-          },
-        }),
-      });
+      if (isEditMode && editJobId) {
+        await apiRequest(`/jobs/${editJobId}`, {
+          method: 'PATCH',
+          auth: 'user',
+          body: JSON.stringify({
+            title,
+            categoryId,
+            description,
+            workDate,
+            startTime,
+            endTime,
+            breakMinutes: Number(breakMinutes),
+            recruitCount: Number(recruitCount),
+            wageType,
+            wageAmount: Number(wageAmount),
+            payDayRule,
+            payMethod,
+            beginnerOk,
+            mealProvided,
+            status,
+            location: {
+              address,
+              detailAddress: detailAddress || undefined,
+              latitude,
+              longitude,
+            },
+          }),
+        });
+      } else {
+        await apiRequest('/jobs', {
+          method: 'POST',
+          auth: 'user',
+          body: JSON.stringify({
+            title,
+            categoryId,
+            description,
+            workDate,
+            startTime,
+            endTime,
+            breakMinutes: Number(breakMinutes),
+            recruitCount: Number(recruitCount),
+            wageType,
+            wageAmount: Number(wageAmount),
+            payDayRule,
+            payMethod,
+            beginnerOk,
+            mealProvided,
+            transportSupport,
+            status,
+            location: {
+              address,
+              detailAddress: detailAddress || undefined,
+              latitude,
+              longitude,
+            },
+          }),
+        });
+      }
       router.push('/jobs/manage');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '구인정보 등록에 실패했습니다.');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : isEditMode
+            ? '구인정보 수정에 실패했습니다.'
+            : '구인정보 등록에 실패했습니다.',
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <MobileShell headerTitle="구인등록">
+    <MobileShell headerTitle={isEditMode ? '구인정보 수정' : '구인등록'}>
       <div className="p-5 space-y-5">
         <div className="space-y-1 px-0.5">
-          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">새 구인정보 등록</h1>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {isEditMode ? '구인정보 수정' : '새 구인정보 등록'}
+          </h1>
           <p className="text-xs text-slate-500">
-            실제 수행할 업무를 2단계로 정확히 선택하고, 2026년 최저임금(시급 10,320원) 이상으로 등록하세요.
+            {isEditMode
+              ? '근무 조건·업무·작업 장소를 수정하고 저장할 수 있습니다. (중요 조건 변경 시 지원자에게 자동 알림)'
+              : '실제 수행할 업무를 2단계로 정확히 선택하고, 2026년 최저임금(시급 10,320원) 이상으로 등록하세요.'}
           </p>
         </div>
+
+        {loadingEdit && (
+          <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700">
+            수정할 구인정보를 불러오는 중입니다...
+          </div>
+        )}
 
         {previousJobs.length > 0 && (
           <section className="rpm-card-soft p-3.5 space-y-2">
@@ -588,24 +686,56 @@ export default function NewJobPage() {
           </section>
 
           <div className="grid grid-cols-3 gap-2.5 pt-1">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => submitJob(JobPostStatus.DRAFT)}
-              className="h-12 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-50"
-            >
-              <Save className="w-4 h-4" /> 임시저장
-            </button>
+            {isEditMode ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => router.push('/jobs/manage')}
+                className="h-12 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center hover:bg-slate-50"
+              >
+                취소
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => submitJob(JobPostStatus.DRAFT)}
+                className="h-12 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-50"
+              >
+                <Save className="w-4 h-4" /> 임시저장
+              </button>
+            )}
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || loadingEdit}
               className="rpm-btn-primary col-span-2 h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
             >
-              <Send className="w-4 h-4" /> {submitting ? '등록 중...' : '구인정보 등록하기'}
+              <Send className="w-4 h-4" />{' '}
+              {submitting
+                ? isEditMode
+                  ? '수정 저장 중...'
+                  : '등록 중...'
+                : isEditMode
+                  ? '수정 내용 저장'
+                  : '구인정보 등록하기'}
             </button>
           </div>
         </form>
       </div>
     </MobileShell>
+  );
+}
+
+export default function NewJobPage() {
+  return (
+    <Suspense
+      fallback={
+        <MobileShell headerTitle="구인정보">
+          <div className="p-6 text-center text-xs text-slate-400">화면을 불러오는 중...</div>
+        </MobileShell>
+      }
+    >
+      <NewJobPageContent />
+    </Suspense>
   );
 }

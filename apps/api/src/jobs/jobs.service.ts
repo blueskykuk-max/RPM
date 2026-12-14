@@ -319,6 +319,42 @@ export class JobsService {
       await this.assertMinimumWage(nextStart, nextEnd, nextBreak, nextWageType, nextWageAmount);
     }
 
+    if (dto.location) {
+      let lat = dto.location.latitude;
+      let lng = dto.location.longitude;
+      let resolvedAddress = dto.location.address;
+
+      if (lat === undefined || lng === undefined) {
+        const geo = await this.geocodingProvider.geocode(dto.location.address);
+        lat = geo.latitude;
+        lng = geo.longitude;
+        resolvedAddress = geo.address;
+      }
+
+      await this.prisma.jobLocation.upsert({
+        where: { jobPostId: jobId },
+        create: {
+          jobPostId: jobId,
+          address: resolvedAddress,
+          detailAddress: dto.location.detailAddress ?? null,
+          latitude: lat,
+          longitude: lng,
+        },
+        update: {
+          address: resolvedAddress,
+          detailAddress: dto.location.detailAddress ?? null,
+          latitude: lat,
+          longitude: lng,
+        },
+      });
+
+      await this.prisma.$executeRaw`
+        UPDATE "job_locations"
+        SET "location" = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
+        WHERE "job_post_id" = ${jobId}
+      `;
+    }
+
     const updated = await this.prisma.jobPost.update({
       where: { id: jobId },
       data: {

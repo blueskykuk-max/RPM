@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { JobPostStatus, WageType } from '@rpm/shared';
-import { Briefcase, PlusCircle, Users, XCircle } from 'lucide-react';
+import { Briefcase, Pencil, PlusCircle, Users, XCircle } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { ApiError, apiRequest } from '@/lib/api-client';
 
@@ -141,6 +141,14 @@ export default function ManageJobsPage() {
                   >
                     <Users className="w-3.5 h-3.5" /> 상세 / 지원자 ({job._count.applications})
                   </Link>
+                  {job.status !== JobPostStatus.CANCELED && (
+                    <Link
+                      href={`/jobs/new?edit=${job.id}`}
+                      className="px-3.5 h-10 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-700 flex items-center gap-1 hover:bg-indigo-100/70 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> 수정
+                    </Link>
+                  )}
                   {job.status === JobPostStatus.OPEN && (
                     <button
                       type="button"
