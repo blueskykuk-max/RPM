@@ -185,13 +185,14 @@ export default function LoginPage() {
 
       if (googleButtonRef.current) {
         googleButtonRef.current.innerHTML = '';
+        const containerWidth = googleButtonRef.current.getBoundingClientRect().width;
         gsi.renderButton(googleButtonRef.current, {
           type: 'standard',
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
           shape: 'rectangular',
-          width: Math.min(360, Math.max(260, googleButtonRef.current.clientWidth || 340)),
+          width: Math.min(380, Math.max(280, Math.floor(containerWidth || 340))),
           locale: 'ko',
         });
         setGoogleGisReady(true);
@@ -432,18 +433,35 @@ export default function LoginPage() {
 
           {/* Google 기기 등록 계정 선택 버튼 (GIS One Tap + Account Picker) */}
           <div className="space-y-1.5">
-            <div
-              ref={googleButtonRef}
-              className={`w-full flex justify-center min-h-[44px] ${googleGisReady ? '' : 'hidden'}`}
-            />
-            {!googleGisReady && (
+            {googleClientId ? (
+              <div className="w-full flex flex-col items-center gap-1.5">
+                <div
+                  ref={googleButtonRef}
+                  className="w-full flex justify-center min-h-[44px]"
+                />
+                {!googleGisReady && (
+                  <button
+                    type="button"
+                    disabled={googleLoading}
+                    onClick={() => handleSocialClick('google')}
+                    className="w-full h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <span>
+                      {googleLoading ? 'Google 계정 확인 중...' : 'Google 계정 선택으로 로그인'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            ) : (
               <button
                 type="button"
                 disabled={googleLoading}
                 onClick={() => handleSocialClick('google')}
                 className="w-full h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5"
               >
-                <span>{googleLoading ? 'Google 계정 확인 중...' : 'Google 계정 선택으로 로그인'}</span>
+                <span>
+                  {googleLoading ? 'Google 계정 확인 중...' : 'Google 계정 선택으로 로그인'}
+                </span>
                 {oauthProviders.google.configured && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="실서비스 OAuth 연결됨" />
                 )}
