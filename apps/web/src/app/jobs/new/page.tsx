@@ -71,6 +71,8 @@ export default function NewJobPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [geoLoading, setGeoLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -122,26 +124,61 @@ export default function NewJobPage() {
   const handleGeocode = async () => {
     setError(null);
     setGeoMsg(null);
-    if (!address.trim()) {
-      setError('주소를 먼저 입력해 주세요.');
+    setGeoError(null);
+    const trimmed = address.trim();
+    if (!trimmed) {
+      setGeoError('주소 또는 지하철역/건물명을 먼저 입력해 주세요.');
       return;
     }
+    setGeoLoading(true);
     try {
       const geo = await apiRequest<{
         address: string;
         latitude: number;
         longitude: number;
-      }>(`/locations/geocode?query=${encodeURIComponent(address)}`, {
+      }>(`/locations/geocode?query=${encodeURIComponent(trimmed)}`, {
         method: 'GET',
         auth: 'none',
       });
       setAddress(geo.address);
       setLatitude(geo.latitude);
       setLongitude(geo.longitude);
-      setGeoMsg(`좌표 확인 완료 (${geo.latitude.toFixed(4)}, ${geo.longitude.toFixed(4)})`);
+      setGeoMsg(`좌표 확인 완료 (위도 ${geo.latitude.toFixed(4)}, 경도 ${geo.longitude.toFixed(4)})`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '주소 좌표 변환에 실패했습니다.');
+      const msg = err instanceof ApiError ? err.message : '주소 좌표 변환에 실패했습니다.';
+      setGeoError(msg);
+      setError(msg);
+    } finally {
+      setGeoLoading(false);
     }
+  };
+
+  const handleUseCurrentGps = () => {
+    setGeoMsg(null);
+    setGeoError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoError('이 브라우저에서는 GPS 현재 위치를 지원하지 않습니다.');
+      return;
+    }
+    setGeoLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLatitude(lat);
+        setLongitude(lng);
+        if (!address.trim()) {
+          setAddress(`현재 위치 (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+        }
+        setGeoMsg(`현재 GPS 좌표 적용 완료 (위도 ${lat.toFixed(4)}, 경도 ${lng.toFixed(4)})`);
+        setGeoLoading(false);
+      },
+      () => {
+        setGeoError('위치 권한이 거부되었거나 GPS를 확인할 수 없습니다. 주소를 직접 입력해 주세요.');
+        setGeoLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
   };
 
   const handleCopyPrevious = (job: PreviousJobItem) => {
@@ -466,25 +503,51 @@ export default function NewJobPage() {
 
           {/* 작업 장소 및 복지 조건 */}
           <section className="rpm-card p-4 space-y-3">
-            <label className="block text-xs font-extrabold text-slate-900">작업 장소 *</label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-extrabold text-slate-900">작업 장소 *</label>
+              <button
+                type="button"
+                onClick={handleUseCurrentGps}
+                disabled={geoLoading}
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+              >
+                내 현재 위치 좌표 쓰기
+              </button>
+            </div>
             <div className="flex gap-2">
               <input
                 type="text"
                 required
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="예: 서울 강남구 역삼동"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleGeocode();
+                  }
+                }}
+                placeholder="주소·지하철역 입력 (예: 강남역, 판교역, 서울 강남구 역삼동)"
                 className="rpm-input flex-1 h-11 px-3.5 text-xs font-medium"
               />
               <button
                 type="button"
+                disabled={geoLoading}
                 onClick={handleGeocode}
-                className="rpm-btn-dark px-3.5 h-11 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
+                className="rpm-btn-dark px-3.5 h-11 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
               >
-                <MapPin className="w-3.5 h-3.5" /> 좌표찾기
+                <MapPin className="w-3.5 h-3.5" /> {geoLoading ? '조회 중...' : '좌표찾기'}
               </button>
             </div>
-            {geoMsg && <p className="text-[11px] font-semibold text-emerald-700">{geoMsg}</p>}
+            {geoMsg && (
+              <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-3 py-2 rounded-xl">
+                {geoMsg}
+              </p>
+            )}
+            {geoError && (
+              <p className="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200/70 px-3 py-2 rounded-xl">
+                {geoError}
+              </p>
+            )}
             <input
               type="text"
               value={detailAddress}

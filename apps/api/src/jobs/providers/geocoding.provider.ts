@@ -146,7 +146,11 @@ export class NaverGeocodingProvider implements GeocodingProvider {
       });
     }
 
-    // 1) Kakao Local Keyword Search (지하철역, 지역명, 랜드마크)
+    // 1) Kakao Local Address Search (정확한 도로명·지번·행정동 주소)
+    const kakaoAddrResult = await this.searchKakaoAddress(trimmed);
+    if (kakaoAddrResult) return kakaoAddrResult;
+
+    // 2) Kakao Local Keyword Search (지하철역, 지역명, 랜드마크)
     const kakaoResult = await this.searchKakaoKeyword(trimmed);
     if (kakaoResult) return kakaoResult;
 
@@ -166,6 +170,49 @@ export class NaverGeocodingProvider implements GeocodingProvider {
       code: 'LOCATION_NOT_FOUND',
       message: `'${trimmed}' 위치를 찾을 수 없습니다. (예: 강남역, 판교역, 수원역, 부산 서면)`,
     });
+  }
+
+  private async searchKakaoAddress(query: string): Promise<GeocodeResult | null> {
+    const kakaoKey = (process.env.KAKAO_CLIENT_ID || process.env.KAKAO_REST_API_KEY || '').trim();
+    if (!kakaoKey) return null;
+
+    try {
+      const url = `https://dapi.kakao.com/v2/local/search/address.json?size=1&query=${encodeURIComponent(query)}`;
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `KakaoAK ${kakaoKey}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) return null;
+
+      const data = (await res.json()) as {
+        documents?: Array<{
+          address_name?: string;
+          road_address?: { address_name?: string; region_1depth_name?: string; region_2depth_name?: string } | null;
+          address?: { address_name?: string; region_1depth_name?: string; region_2depth_name?: string } | null;
+          x?: string;
+          y?: string;
+        }>;
+      };
+      const first = data.documents?.[0];
+      if (!first?.x || !first?.y) return null;
+
+      const road = first.road_address;
+      const jibun = first.address;
+      const cleanAddr = road?.address_name || jibun?.address_name || first.address_name || query;
+      return {
+        address: cleanAddr,
+        latitude: Number(first.y),
+        longitude: Number(first.x),
+        sido: road?.region_1depth_name || jibun?.region_1depth_name || '',
+        sigungu: road?.region_2depth_name || jibun?.region_2depth_name || '',
+        provider: 'kakao_address',
+      };
+    } catch {
+      return null;
+    }
   }
 
   private async searchKakaoKeyword(query: string): Promise<GeocodeResult | null> {
