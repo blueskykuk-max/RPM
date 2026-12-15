@@ -246,6 +246,21 @@ export async function ensureCloudSchema(): Promise<void> {
           );
         }
       }
+
+      await p.query(`
+        CREATE TABLE IF NOT EXISTS rpm_cloud_worker_profiles (
+          user_id TEXT PRIMARY KEY,
+          profile_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await p.query(`
+        CREATE TABLE IF NOT EXISTS rpm_cloud_employer_profiles (
+          user_id TEXT PRIMARY KEY,
+          profile_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
@@ -1408,4 +1423,141 @@ export async function dbUpdatePaymentStatus(
     [paymentId, status, extra?.amount ?? null, extra?.payMethod ?? null, extra?.memo ?? null],
   );
   return res.rows[0] ?? null;
+}
+
+/* ==================== Worker & Employer Profiles ==================== */
+
+export async function dbGetWorkerProfile(userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT profile_json FROM rpm_cloud_worker_profiles WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  const p = (res.rows[0]?.profile_json as Record<string, unknown> | undefined) ?? {};
+  const categoryIds = Array.isArray(p.categoryIds) ? (p.categoryIds as string[]) : [];
+  const availabilities = Array.isArray(p.availabilities)
+    ? (p.availabilities as Array<{ dayOfWeek: number; startTime: string; endTime: string }>)
+    : [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, startTime: '09:00', endTime: '18:00' }));
+  const primaryLoc = (p.primaryLocation as {
+    label?: string;
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null) ?? null;
+
+  return {
+    id: userId,
+    bio: typeof p.bio === 'string' ? p.bio : null,
+    regionName: typeof p.regionName === 'string' ? p.regionName : '서울특별시 강남구 역삼동',
+    desiredWageType: (p.desiredWageType as WageType) ?? WageType.DAILY,
+    desiredWage: typeof p.desiredWage === 'number' ? p.desiredWage : 120000,
+    radiusKm: typeof p.radiusKm === 'number' ? p.radiusKm : 5,
+    beginnerOk: typeof p.beginnerOk === 'boolean' ? p.beginnerOk : true,
+    careerSummary: typeof p.careerSummary === 'string' ? p.careerSummary : null,
+    skills: typeof p.skills === 'string' ? p.skills : null,
+    status: typeof p.status === 'string' ? p.status : 'ACTIVE',
+    categories: categoryIds.map((cid) => {
+      const cat = findVercelCategory(cid);
+      return {
+        categoryId: cid,
+        category: { id: cat.id, code: cat.code, name: cat.name },
+      };
+    }),
+    availabilities,
+    locations: primaryLoc
+      ? [
+          {
+            id: `${userId}-primary`,
+            label: primaryLoc.label ?? '거주지',
+            address: primaryLoc.address ?? '서울특별시 강남구 역삼동',
+            latitude: Number(primaryLoc.latitude ?? 37.4979),
+            longitude: Number(primaryLoc.longitude ?? 127.0276),
+            isPrimary: true,
+          },
+        ]
+      : [],
+  };
+}
+
+export async function dbUpsertWorkerProfile(
+  userId: string,
+  payload: Record<string, unknown>,
+) {
+  await ensureCloudSchema();
+  const existing = await getPool().query(
+    `SELECT profile_json FROM rpm_cloud_worker_profiles WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  const merged = {
+    ...((existing.rows[0]?.profile_json as Record<string, unknown>) ?? {}),
+    ...payload,
+  };
+  await getPool().query(
+    `INSERT INTO rpm_cloud_worker_profiles (user_id, profile_json, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (user_id) DO UPDATE SET profile_json = $2::jsonb, updated_at = NOW()`,
+    [userId, JSON.stringify(merged)],
+  );
+  return dbGetWorkerProfile(userId);
+}
+
+export async function dbGetEmployerProfile(userId: string) {
+  await ensureCloudSchema();
+  const [profRes, statsRes] = await Promise.all([
+    getPool().query(
+      `SELECT profile_json FROM rpm_cloud_employer_profiles WHERE user_id = $1 LIMIT 1`,
+      [userId],
+    ),
+    getPool().query(
+      `SELECT
+        (SELECT COUNT(*) FROM rpm_cloud_jobs WHERE employer_id = $1) AS posted_cnt,
+        (SELECT COUNT(*) FROM rpm_cloud_contracts WHERE employer_id = $1 AND status = 'SIGNED') AS contracted_cnt,
+        (SELECT COUNT(*) FROM rpm_cloud_work_records WHERE employer_id = $1 AND status = 'COMPLETED') AS completed_cnt,
+        (SELECT COUNT(*) FROM rpm_cloud_payments WHERE payer_id = $1) AS total_pay,
+        (SELECT COUNT(*) FROM rpm_cloud_payments WHERE payer_id = $1 AND status = 'CONFIRMED') AS confirmed_pay`,
+      [userId],
+    ),
+  ]);
+  const p = (profRes.rows[0]?.profile_json as Record<string, unknown> | undefined) ?? {};
+  const st = statsRes.rows[0] ?? {};
+  const totalPay = Number(st.total_pay ?? 0);
+  const confirmedPay = Number(st.confirmed_pay ?? 0);
+  const paymentConfirmRate = totalPay > 0 ? Math.round((confirmedPay / totalPay) * 100) : 100;
+
+  return {
+    id: userId,
+    employerType: typeof p.employerType === 'string' ? p.employerType : 'INDIVIDUAL',
+    businessName: typeof p.businessName === 'string' ? p.businessName : null,
+    businessNumber: typeof p.businessNumber === 'string' ? p.businessNumber : null,
+    businessAddress: typeof p.businessAddress === 'string' ? p.businessAddress : null,
+    businessPhone: typeof p.businessPhone === 'string' ? p.businessPhone : null,
+    isBusinessVerified: Boolean(p.businessNumber),
+    averageRating: 5.0,
+    postedCount: Number(st.posted_cnt ?? 0),
+    contractedCount: Number(st.contracted_cnt ?? 0),
+    completedCount: Number(st.completed_cnt ?? 0),
+    paymentConfirmRate,
+  };
+}
+
+export async function dbUpsertEmployerProfile(
+  userId: string,
+  payload: Record<string, unknown>,
+) {
+  await ensureCloudSchema();
+  const existing = await getPool().query(
+    `SELECT profile_json FROM rpm_cloud_employer_profiles WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  const merged = {
+    ...((existing.rows[0]?.profile_json as Record<string, unknown>) ?? {}),
+    ...payload,
+  };
+  await getPool().query(
+    `INSERT INTO rpm_cloud_employer_profiles (user_id, profile_json, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (user_id) DO UPDATE SET profile_json = $2::jsonb, updated_at = NOW()`,
+    [userId, JSON.stringify(merged)],
+  );
+  return dbGetEmployerProfile(userId);
 }
