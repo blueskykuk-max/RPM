@@ -28,13 +28,21 @@ export async function GET(
       client_id: clientId,
       redirect_uri: redirectUri,
       state,
-      scope: 'profile_nickname',
     });
     authorizeUrl = `https://kauth.kakao.com/oauth/authorize?${params.toString()}`;
   } else if (provider === 'naver') {
     const clientId = (process.env.NAVER_OAUTH_CLIENT_ID || process.env.NAVER_CLIENT_ID || '').trim();
     if (!clientId) {
       return errorResponse('OAUTH_PROVIDER_NOT_CONFIGURED', 'NAVER_OAUTH_CLIENT_ID가 설정되지 않았습니다.', 400);
+    }
+    // 네이버 클라우드(NCP) 지도 Client ID(10자리)가 잘못 입력된 경우 404 대신 명확한 안내 반환
+    if (clientId.length < 15) {
+      const msg =
+        '네이버 로그인 키 설정 오류: 현재 네이버 지도(NCP) 키가 입력되어 있습니다. 네이버 개발자센터(developers.naver.com)에서 발급한 20자리 네이버 로그인 Client ID로 변경해 주세요.';
+      return NextResponse.redirect(
+        `${frontendOrigin}/auth/oauth/callback?error=${encodeURIComponent(msg)}`,
+        302,
+      );
     }
     const redirectUri = (process.env.NAVER_REDIRECT_URI || `${origin}/api/v1/auth/oauth/naver/callback`).trim();
     const params = new URLSearchParams({

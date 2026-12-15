@@ -45,7 +45,7 @@ export class OAuthProviderService {
         authorizeUrl: 'https://kauth.kakao.com/oauth/authorize',
         tokenUrl: 'https://kauth.kakao.com/oauth/token',
         userInfoUrl: 'https://kapi.kakao.com/v2/user/me',
-        scope: 'profile_nickname',
+        scope: '',
       };
     }
 

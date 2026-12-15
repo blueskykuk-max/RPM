@@ -6,6 +6,7 @@ import {
   signPayload,
   verifyPayload,
 } from '@/lib/server-auth';
+import { dbFindUserBySocial, isCloudDbEnabled } from '@/lib/vercel-db';
 
 async function fetchProviderProfile(
   provider: 'kakao' | 'naver' | 'google',
@@ -177,10 +178,13 @@ export async function GET(
 
   try {
     const profile = await fetchProviderProfile(provider, code, state, origin);
+    const existingFromDb = isCloudDbEnabled()
+      ? await dbFindUserBySocial(profile.provider, profile.socialId)
+      : null;
     const users = readUsersFromRequest(req);
-    const existing = users.find(
-      (u) => u.socialProvider === profile.provider && u.socialId === profile.socialId,
-    );
+    const existing =
+      existingFromDb ??
+      users.find((u) => u.socialProvider === profile.provider && u.socialId === profile.socialId);
 
     let exchangePayload: Record<string, unknown>;
     if (existing) {
