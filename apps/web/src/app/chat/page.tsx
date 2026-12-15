@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { io } from 'socket.io-client';
 import { ArrowLeft, Bell, MessageCircle, Send } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
@@ -25,8 +26,10 @@ interface ChatMessageItem {
   sender: { id: string; name: string };
 }
 
-export default function ChatPage() {
+function ChatPageContent() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const initialRoomId = searchParams.get('roomId');
   const [rooms, setRooms] = useState<ChatRoomItem[]>([]);
   const [activeRoom, setActiveRoom] = useState<ChatRoomItem | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -65,8 +68,32 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
+    if (!initialRoomId || activeRoom || rooms.length === 0) return;
+    const target = rooms.find((r) => r.id === initialRoomId);
+    if (target) {
+      openRoom(target);
+    }
+  }, [initialRoomId, activeRoom, rooms, openRoom]);
+
+  useEffect(() => {
     if (!activeRoom) return;
-    const wsBase = getApiBaseUrl().replace(/\/api\/v1$/, '');
+    const apiBase = getApiBaseUrl();
+    if (apiBase.startsWith('/')) {
+      const pollId = window.setInterval(async () => {
+        try {
+          const msgs = await apiRequest<ChatMessageItem[]>(`/chats/${activeRoom.id}/messages`, {
+            method: 'GET',
+            auth: 'user',
+          });
+          setMessages(msgs);
+        } catch {
+          // ignore transient poll error
+        }
+      }, 3000);
+      return () => window.clearInterval(pollId);
+    }
+
+    const wsBase = apiBase.replace(/\/api\/v1$/, '');
     const socket = io(`${wsBase}/ws/chat`, { transports: ['websocket', 'polling'] });
     socket.emit('joinRoom', { chatRoomId: activeRoom.id });
     socket.on('newMessage', (msg: ChatMessageItem) => {
@@ -240,5 +267,19 @@ export default function ChatPage() {
         )}
       </div>
     </MobileShell>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense
+      fallback={
+        <MobileShell headerTitle="채팅">
+          <div className="p-6 text-center text-xs text-slate-400">채팅방을 불러오는 중...</div>
+        </MobileShell>
+      }
+    >
+      <ChatPageContent />
+    </Suspense>
   );
 }

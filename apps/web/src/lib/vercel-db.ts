@@ -1,5 +1,6 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { ApplicationStatus, JobPostStatus, UserRole, WageType } from '@rpm/shared';
+import { ApplicationStatus, ContractStatus, JobPostStatus, UserRole, WageType } from '@rpm/shared';
 import type { StoredVercelUser } from './server-auth';
 import type { StoredVercelJob } from './vercel-jobs-store';
 import { findVercelCategory, VERCEL_SAMPLE_JOBS } from './vercel-jobs-store';
@@ -109,6 +110,97 @@ export async function ensureCloudSchema(): Promise<void> {
 
         CREATE INDEX IF NOT EXISTS idx_rpm_cloud_apps_job ON rpm_cloud_applications (job_post_id);
         CREATE INDEX IF NOT EXISTS idx_rpm_cloud_apps_worker ON rpm_cloud_applications (worker_id);
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_notifications (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          type TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          reference_id TEXT,
+          is_read BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_rpm_cloud_noti_user ON rpm_cloud_notifications (user_id);
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_chat_rooms (
+          id TEXT PRIMARY KEY,
+          job_post_id TEXT,
+          job_title TEXT,
+          employer_id TEXT NOT NULL,
+          employer_name TEXT NOT NULL,
+          worker_id TEXT NOT NULL,
+          worker_name TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_chat_messages (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL REFERENCES rpm_cloud_chat_rooms(id) ON DELETE CASCADE,
+          sender_id TEXT NOT NULL,
+          sender_name TEXT NOT NULL,
+          message_type TEXT NOT NULL DEFAULT 'TEXT',
+          content TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_rpm_cloud_msg_room ON rpm_cloud_chat_messages (room_id);
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_contracts (
+          id TEXT PRIMARY KEY,
+          contract_number TEXT NOT NULL,
+          job_post_id TEXT NOT NULL,
+          employer_id TEXT NOT NULL,
+          employer_name TEXT NOT NULL,
+          employer_phone TEXT NOT NULL,
+          worker_id TEXT NOT NULL,
+          worker_name TEXT NOT NULL,
+          worker_phone TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'PENDING_SIGNATURES',
+          current_version INTEGER NOT NULL DEFAULT 1,
+          content_json JSONB NOT NULL,
+          content_hash TEXT NOT NULL,
+          signatures JSONB NOT NULL DEFAULT '[]'::jsonb,
+          signed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_work_records (
+          id TEXT PRIMARY KEY,
+          contract_id TEXT NOT NULL,
+          job_post_id TEXT NOT NULL,
+          job_title TEXT NOT NULL,
+          work_date TEXT NOT NULL,
+          start_time TEXT NOT NULL,
+          end_time TEXT NOT NULL,
+          employer_id TEXT NOT NULL,
+          employer_name TEXT NOT NULL,
+          worker_id TEXT NOT NULL,
+          worker_name TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'SCHEDULED',
+          employer_confirmed BOOLEAN NOT NULL DEFAULT false,
+          worker_confirmed BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS rpm_cloud_payments (
+          id TEXT PRIMARY KEY,
+          work_record_id TEXT NOT NULL,
+          contract_id TEXT NOT NULL,
+          job_title TEXT NOT NULL,
+          work_date TEXT NOT NULL,
+          payer_id TEXT NOT NULL,
+          payer_name TEXT NOT NULL,
+          payee_id TEXT NOT NULL,
+          payee_name TEXT NOT NULL,
+          payee_phone TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          pay_method TEXT NOT NULL DEFAULT '계좌이체',
+          status TEXT NOT NULL DEFAULT 'UNPAID',
+          memo TEXT,
+          paid_at TIMESTAMPTZ,
+          confirmed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
       `);
 
       // Seed demo jobs once if table is empty
@@ -346,10 +438,26 @@ export async function dbUpdateJob(job: StoredVercelJob): Promise<StoredVercelJob
   return mapJobRow(res.rows[0]);
 }
 
-export async function dbGetJobById(jobId: string): Promise<StoredVercelJob | null> {
+export async function dbGetJobById(jobId: string): Promise<
+  (StoredVercelJob & { _count: { applications: number; selections: number } }) | null
+> {
   await ensureCloudSchema();
-  const res = await getPool().query('SELECT * FROM rpm_cloud_jobs WHERE id = $1 LIMIT 1', [jobId]);
-  return res.rows[0] ? mapJobRow(res.rows[0]) : null;
+  const res = await getPool().query(
+    `SELECT j.*,
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status != 'CANCELED') AS app_count,
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status = 'SELECTED') AS sel_count
+     FROM rpm_cloud_jobs j WHERE j.id = $1 LIMIT 1`,
+    [jobId],
+  );
+  if (!res.rows[0]) return null;
+  const r = res.rows[0];
+  return {
+    ...mapJobRow(r),
+    _count: {
+      applications: Number(r.app_count ?? 0),
+      selections: Number(r.sel_count ?? 0),
+    },
+  };
 }
 
 export async function dbListOpenJobs(): Promise<StoredVercelJob[]> {
@@ -473,6 +581,524 @@ export async function dbUpdateApplicationStatus(
   const res = await getPool().query(
     `UPDATE rpm_cloud_applications SET status = $2 WHERE id = $1 RETURNING *`,
     [applicationId, status],
+  );
+  const row = res.rows[0] ?? null;
+  if (row && status === ApplicationStatus.SELECTED) {
+    const job = await dbGetJobById(String(row.job_post_id));
+    await dbCreateNotification({
+      userId: String(row.worker_id),
+      type: 'APPLICATION_SELECTED',
+      title: '축하합니다! 작업자로 선정되었습니다',
+      body: `"${job?.title ?? '구인 공고'}"의 작업자로 최종 선정되었습니다. 1:1 채팅과 전자근로계약서를 확인해 주세요.`,
+      referenceId: String(row.job_post_id),
+    });
+  }
+  return row;
+}
+
+/* ==================== Notifications ==================== */
+
+export async function dbCreateNotification(params: {
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  referenceId?: string | null;
+}) {
+  await ensureCloudSchema();
+  const id = randomUUID();
+  const res = await getPool().query(
+    `INSERT INTO rpm_cloud_notifications (id, user_id, type, title, body, reference_id)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [id, params.userId, params.type, params.title, params.body, params.referenceId ?? null],
+  );
+  return res.rows[0];
+}
+
+export async function dbListNotifications(userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT * FROM rpm_cloud_notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+    [userId],
+  );
+  const items = res.rows.map((r) => ({
+    id: String(r.id),
+    type: String(r.type),
+    title: String(r.title),
+    body: String(r.body),
+    referenceId: r.reference_id ? String(r.reference_id) : null,
+    isRead: Boolean(r.is_read),
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  }));
+  return {
+    items,
+    unreadCount: items.filter((i) => !i.isRead).length,
+  };
+}
+
+export async function dbMarkNotificationsRead(userId: string, notificationId?: string) {
+  await ensureCloudSchema();
+  if (notificationId) {
+    await getPool().query(
+      `UPDATE rpm_cloud_notifications SET is_read = true WHERE user_id = $1 AND id = $2`,
+      [userId, notificationId],
+    );
+  } else {
+    await getPool().query(
+      `UPDATE rpm_cloud_notifications SET is_read = true WHERE user_id = $1`,
+      [userId],
+    );
+  }
+}
+
+/* ==================== 1:1 Chat ==================== */
+
+export async function dbCreateOrGetChatRoom(params: {
+  jobPostId?: string | null;
+  jobTitle?: string | null;
+  employerId: string;
+  employerName: string;
+  workerId: string;
+  workerName: string;
+}) {
+  await ensureCloudSchema();
+  const existing = await getPool().query(
+    `SELECT * FROM rpm_cloud_chat_rooms
+     WHERE employer_id = $1 AND worker_id = $2
+       AND (job_post_id = $3 OR ($3::text IS NULL AND job_post_id IS NULL))
+     LIMIT 1`,
+    [params.employerId, params.workerId, params.jobPostId ?? null],
+  );
+  const row =
+    existing.rows[0] ??
+    (
+      await getPool().query(
+        `INSERT INTO rpm_cloud_chat_rooms (id, job_post_id, job_title, employer_id, employer_name, worker_id, worker_name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [
+          randomUUID(),
+          params.jobPostId ?? null,
+          params.jobTitle ?? null,
+          params.employerId,
+          params.employerName,
+          params.workerId,
+          params.workerName,
+        ],
+      )
+    ).rows[0];
+
+  return {
+    id: String(row.id),
+    jobPost: row.job_post_id ? { id: String(row.job_post_id), title: String(row.job_title ?? '') } : null,
+    participants: [
+      { userId: String(row.employer_id), user: { id: String(row.employer_id), name: String(row.employer_name) } },
+      { userId: String(row.worker_id), user: { id: String(row.worker_id), name: String(row.worker_name) } },
+    ],
+    lastMessage: null,
+    unreadCount: 0,
+  };
+}
+
+export async function dbListChatRoomsForUser(userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT r.*,
+      (SELECT m.content FROM rpm_cloud_chat_messages m WHERE m.room_id = r.id ORDER BY m.created_at DESC LIMIT 1) AS last_content,
+      (SELECT m.created_at FROM rpm_cloud_chat_messages m WHERE m.room_id = r.id ORDER BY m.created_at DESC LIMIT 1) AS last_at
+     FROM rpm_cloud_chat_rooms r
+     WHERE r.employer_id = $1 OR r.worker_id = $1
+     ORDER BY COALESCE((SELECT m.created_at FROM rpm_cloud_chat_messages m WHERE m.room_id = r.id ORDER BY m.created_at DESC LIMIT 1), r.created_at) DESC`,
+    [userId],
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    jobPost: r.job_post_id ? { id: String(r.job_post_id), title: String(r.job_title ?? '') } : null,
+    participants: [
+      { userId: String(r.employer_id), user: { id: String(r.employer_id), name: String(r.employer_name) } },
+      { userId: String(r.worker_id), user: { id: String(r.worker_id), name: String(r.worker_name) } },
+    ],
+    lastMessage: r.last_content
+      ? {
+          content: String(r.last_content),
+          createdAt: r.last_at instanceof Date ? r.last_at.toISOString() : String(r.last_at),
+        }
+      : null,
+    unreadCount: 0,
+  }));
+}
+
+export async function dbListChatMessages(roomId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT * FROM rpm_cloud_chat_messages WHERE room_id = $1 ORDER BY created_at ASC LIMIT 200`,
+    [roomId],
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    senderId: String(r.sender_id),
+    messageType: String(r.message_type),
+    content: String(r.content),
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    sender: { id: String(r.sender_id), name: String(r.sender_name) },
+  }));
+}
+
+export async function dbCreateChatMessage(params: {
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+}) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `INSERT INTO rpm_cloud_chat_messages (id, room_id, sender_id, sender_name, message_type, content)
+     VALUES ($1,$2,$3,$4,'TEXT',$5) RETURNING *`,
+    [randomUUID(), params.roomId, params.senderId, params.senderName, params.content],
+  );
+  const r = res.rows[0];
+  return {
+    id: String(r.id),
+    senderId: String(r.sender_id),
+    messageType: String(r.message_type),
+    content: String(r.content),
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    sender: { id: String(r.sender_id), name: String(r.sender_name) },
+  };
+}
+
+/* ==================== Contracts, Work Records, Payments ==================== */
+
+function mapContractRow(r: Record<string, unknown>) {
+  const sigs = Array.isArray(r.signatures) ? r.signatures : [];
+  const createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
+  return {
+    id: String(r.id),
+    contractNumber: String(r.contract_number),
+    contractType: 'DAILY_LABOR',
+    status: String(r.status) as ContractStatus,
+    currentVersion: Number(r.current_version ?? 1),
+    signedAt: r.signed_at ? (r.signed_at instanceof Date ? r.signed_at.toISOString() : String(r.signed_at)) : null,
+    employerId: String(r.employer_id),
+    workerId: String(r.worker_id),
+    employer: {
+      id: String(r.employer_id),
+      name: String(r.employer_name),
+      phoneNumber: String(r.employer_phone),
+    },
+    worker: {
+      id: String(r.worker_id),
+      name: String(r.worker_name),
+      phoneNumber: String(r.worker_phone),
+    },
+    versions: [
+      {
+        id: `${r.id}-v1`,
+        version: Number(r.current_version ?? 1),
+        contentJson: (r.content_json as Record<string, unknown>) ?? {},
+        contentHash: String(r.content_hash),
+        amendReason: null,
+        createdAt,
+      },
+    ],
+    signatures: sigs,
+    documents: [],
+    createdAt,
+  };
+}
+
+export async function dbCreateOrGetContract(params: {
+  jobPostId: string;
+  employerId: string;
+  employerName: string;
+  employerPhone: string;
+  workerId: string;
+  workerName: string;
+  workerPhone: string;
+}) {
+  await ensureCloudSchema();
+  const existing = await getPool().query(
+    `SELECT * FROM rpm_cloud_contracts WHERE job_post_id = $1 AND worker_id = $2 LIMIT 1`,
+    [params.jobPostId, params.workerId],
+  );
+  if (existing.rows[0]) {
+    return mapContractRow(existing.rows[0]);
+  }
+
+  const job = await dbGetJobById(params.jobPostId);
+  const contentJson = {
+    jobTitle: job?.title ?? '일용직 근로계약',
+    workDate: job?.workDate ?? new Date().toISOString().slice(0, 10),
+    startTime: job?.startTime ?? '09:00',
+    endTime: job?.endTime ?? '18:00',
+    breakMinutes: job?.breakMinutes ?? 60,
+    workLocation: job?.location.address ?? '',
+    wageType: job?.wageType ?? 'DAILY',
+    wageAmount: job?.wageAmount ?? 150000,
+    payDayRule: job?.payDayRule ?? '당일 지급',
+    payMethod: job?.payMethod ?? '계좌이체',
+    employerName: params.employerName,
+    workerName: params.workerName,
+  };
+  const contentHash = createHash('sha256').update(JSON.stringify(contentJson)).digest('hex');
+  const contractNumber = `RPM-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const id = randomUUID();
+
+  const res = await getPool().query(
+    `INSERT INTO rpm_cloud_contracts (
+      id, contract_number, job_post_id, employer_id, employer_name, employer_phone,
+      worker_id, worker_name, worker_phone, status, current_version, content_json, content_hash
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11::jsonb,$12) RETURNING *`,
+    [
+      id,
+      contractNumber,
+      params.jobPostId,
+      params.employerId,
+      params.employerName,
+      params.employerPhone,
+      params.workerId,
+      params.workerName,
+      params.workerPhone,
+      ContractStatus.SENT,
+      JSON.stringify(contentJson),
+      contentHash,
+    ],
+  );
+
+  await dbCreateNotification({
+    userId: params.workerId,
+    type: 'CONTRACT_SENT',
+    title: '전자근로계약서가 도착했습니다',
+    body: `"${contentJson.jobTitle}" 전자근로계약서를 확인하고 서명해 주세요.`,
+    referenceId: id,
+  });
+
+  return mapContractRow(res.rows[0]);
+}
+
+export async function dbListContractsForUser(userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT * FROM rpm_cloud_contracts WHERE employer_id = $1 OR worker_id = $1 ORDER BY created_at DESC`,
+    [userId],
+  );
+  return res.rows.map((r) => {
+    const mapped = mapContractRow(r);
+    const cj = (r.content_json as Record<string, unknown>) ?? {};
+    return {
+      ...mapped,
+      jobPost: {
+        id: String(r.job_post_id),
+        title: String(cj.jobTitle ?? '전자근로계약'),
+        workDate: String(cj.workDate ?? ''),
+      },
+    };
+  });
+}
+
+export async function dbGetContractById(contractId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(`SELECT * FROM rpm_cloud_contracts WHERE id = $1 LIMIT 1`, [
+    contractId,
+  ]);
+  return res.rows[0] ? mapContractRow(res.rows[0]) : null;
+}
+
+export async function dbSignContract(contractId: string, userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(`SELECT * FROM rpm_cloud_contracts WHERE id = $1 LIMIT 1`, [
+    contractId,
+  ]);
+  const r = res.rows[0];
+  if (!r) return null;
+
+  const signerRole = String(r.employer_id) === userId ? 'EMPLOYER' : 'WORKER';
+  const sigs = (Array.isArray(r.signatures) ? r.signatures : []) as Array<{
+    id: string;
+    version: number;
+    signerRole: string;
+    contentHash: string;
+    signedAt: string;
+  }>;
+
+  if (!sigs.some((s) => s.signerRole === signerRole)) {
+    sigs.push({
+      id: randomUUID(),
+      version: Number(r.current_version ?? 1),
+      signerRole,
+      contentHash: String(r.content_hash),
+      signedAt: new Date().toISOString(),
+    });
+  }
+
+  const bothSigned =
+    sigs.some((s) => s.signerRole === 'EMPLOYER') && sigs.some((s) => s.signerRole === 'WORKER');
+  const nextStatus = bothSigned ? ContractStatus.SIGNED : ContractStatus.SENT;
+
+  const updatedRes = await getPool().query(
+    `UPDATE rpm_cloud_contracts
+     SET signatures = $2::jsonb, status = $3, signed_at = CASE WHEN $4 THEN NOW() ELSE signed_at END
+     WHERE id = $1 RETURNING *`,
+    [contractId, JSON.stringify(sigs), nextStatus, bothSigned],
+  );
+
+  // Auto-create work record & payment once signed
+  if (bothSigned) {
+    const cj = (r.content_json as Record<string, unknown>) ?? {};
+    const existingWork = await getPool().query(
+      `SELECT id FROM rpm_cloud_work_records WHERE contract_id = $1 LIMIT 1`,
+      [contractId],
+    );
+    if (existingWork.rows.length === 0) {
+      const workId = randomUUID();
+      await getPool().query(
+        `INSERT INTO rpm_cloud_work_records (
+          id, contract_id, job_post_id, job_title, work_date, start_time, end_time,
+          employer_id, employer_name, worker_id, worker_name, status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'SCHEDULED')`,
+        [
+          workId,
+          contractId,
+          String(r.job_post_id),
+          String(cj.jobTitle ?? '현장 근무'),
+          String(cj.workDate ?? new Date().toISOString().slice(0, 10)),
+          String(cj.startTime ?? '09:00'),
+          String(cj.endTime ?? '18:00'),
+          String(r.employer_id),
+          String(r.employer_name),
+          String(r.worker_id),
+          String(r.worker_name),
+        ],
+      );
+      await getPool().query(
+        `INSERT INTO rpm_cloud_payments (
+          id, work_record_id, contract_id, job_title, work_date,
+          payer_id, payer_name, payee_id, payee_name, payee_phone,
+          amount, pay_method, status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'UNPAID')`,
+        [
+          randomUUID(),
+          workId,
+          contractId,
+          String(cj.jobTitle ?? '현장 근무'),
+          String(cj.workDate ?? new Date().toISOString().slice(0, 10)),
+          String(r.employer_id),
+          String(r.employer_name),
+          String(r.worker_id),
+          String(r.worker_name),
+          String(r.worker_phone),
+          Number(cj.wageAmount ?? 150000),
+          String(cj.payMethod ?? '계좌이체'),
+        ],
+      );
+    }
+  }
+
+  return mapContractRow(updatedRes.rows[0]);
+}
+
+export async function dbListWorkRecordsForUser(userId: string, status?: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT * FROM rpm_cloud_work_records
+     WHERE (employer_id = $1 OR worker_id = $1)
+       AND ($2::text IS NULL OR status = $2)
+     ORDER BY created_at DESC`,
+    [userId, status || null],
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    status: String(r.status),
+    employerConfirmed: Boolean(r.employer_confirmed),
+    workerConfirmed: Boolean(r.worker_confirmed),
+    workDate: String(r.work_date),
+    startTime: String(r.start_time),
+    endTime: String(r.end_time),
+    employerId: String(r.employer_id),
+    workerId: String(r.worker_id),
+    employer: { id: String(r.employer_id), name: String(r.employer_name) },
+    worker: { id: String(r.worker_id), name: String(r.worker_name) },
+    jobPost: {
+      id: String(r.job_post_id),
+      title: String(r.job_title),
+      workDate: String(r.work_date),
+      startTime: String(r.start_time),
+      endTime: String(r.end_time),
+    },
+    confirmations: [],
+  }));
+}
+
+export async function dbConfirmWorkRecord(workRecordId: string, userId: string, completed: boolean) {
+  await ensureCloudSchema();
+  const res = await getPool().query(`SELECT * FROM rpm_cloud_work_records WHERE id = $1 LIMIT 1`, [
+    workRecordId,
+  ]);
+  const r = res.rows[0];
+  if (!r) return null;
+
+  const isEmployer = String(r.employer_id) === userId;
+  const empDone = isEmployer ? completed : Boolean(r.employer_confirmed);
+  const wrkDone = !isEmployer ? completed : Boolean(r.worker_confirmed);
+  const nextStatus = !completed
+    ? 'DISPUTED'
+    : empDone && wrkDone
+      ? 'COMPLETED'
+      : 'PENDING_CONFIRMATION';
+
+  const updated = await getPool().query(
+    `UPDATE rpm_cloud_work_records
+     SET employer_confirmed = $2, worker_confirmed = $3, status = $4
+     WHERE id = $1 RETURNING *`,
+    [workRecordId, empDone, wrkDone, nextStatus],
+  );
+  return updated.rows[0];
+}
+
+export async function dbListPaymentsForUser(userId: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT * FROM rpm_cloud_payments WHERE payer_id = $1 OR payee_id = $1 ORDER BY created_at DESC`,
+    [userId],
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    amount: Number(r.amount),
+    payMethod: String(r.pay_method),
+    status: String(r.status),
+    memo: r.memo ? String(r.memo) : null,
+    paidAt: r.paid_at ? (r.paid_at instanceof Date ? r.paid_at.toISOString() : String(r.paid_at)) : null,
+    confirmedAt: r.confirmed_at
+      ? r.confirmed_at instanceof Date
+        ? r.confirmed_at.toISOString()
+        : String(r.confirmed_at)
+      : null,
+    payerId: String(r.payer_id),
+    payeeId: String(r.payee_id),
+    payer: { id: String(r.payer_id), name: String(r.payer_name) },
+    payee: { id: String(r.payee_id), name: String(r.payee_name), phoneNumber: String(r.payee_phone) },
+    workRecord: {
+      id: String(r.work_record_id),
+      jobPost: { title: String(r.job_title), workDate: String(r.work_date) },
+    },
+  }));
+}
+
+export async function dbUpdatePaymentStatus(
+  paymentId: string,
+  status: string,
+  extra?: { amount?: number; payMethod?: string; memo?: string },
+) {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `UPDATE rpm_cloud_payments
+     SET status = $2,
+         amount = COALESCE($3, amount),
+         pay_method = COALESCE($4, pay_method),
+         memo = COALESCE($5, memo),
+         paid_at = CASE WHEN $2 = 'PAID_PENDING_CONFIRM' THEN NOW() ELSE paid_at END,
+         confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN NOW() ELSE confirmed_at END
+     WHERE id = $1 RETURNING *`,
+    [paymentId, status, extra?.amount ?? null, extra?.payMethod ?? null, extra?.memo ?? null],
   );
   return res.rows[0] ?? null;
 }

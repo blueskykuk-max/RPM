@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ApplicationStatus, JobPostStatus, WageType } from '@rpm/shared';
-import { Calendar, CheckCircle2, Clock, MapPin, Users, XCircle } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, FileSignature, MapPin, MessageCircle, Users, XCircle } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api-client';
@@ -166,6 +166,54 @@ export default function JobDetailPage() {
     }
   };
 
+  const handleStartChat = async (targetUserId: string, targetUserName?: string) => {
+    if (!user) {
+      router.push('/auth/login');
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const room = await apiRequest<{ id: string }>('/chats', {
+        method: 'POST',
+        auth: 'user',
+        body: JSON.stringify({
+          targetUserId,
+          targetUserName,
+          jobPostId: job?.id,
+        }),
+      });
+      router.push(`/chat?roomId=${encodeURIComponent(room.id)}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '채팅방 연결에 실패했습니다.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateContract = async (app: ApplicantItem) => {
+    if (!job) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const contract = await apiRequest<{ id: string }>('/contracts', {
+        method: 'POST',
+        auth: 'user',
+        body: JSON.stringify({
+          jobPostId: job.id,
+          workerId: app.worker.id,
+          workerName: app.worker.name,
+          workerPhone: app.worker.phoneNumber,
+        }),
+      });
+      router.push(`/contracts/${contract.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '전자근로계약서 생성에 실패했습니다.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <MobileShell headerTitle="구인 상세">
       <div className="p-5 space-y-5">
@@ -279,10 +327,38 @@ export default function JobDetailPage() {
                             </button>
                             <button
                               type="button"
+                              disabled={submitting}
+                              onClick={() => handleStartChat(app.worker.id, app.worker.name)}
+                              className="px-3 h-9 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" /> 채팅
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleReject(app.id)}
                               className="px-3 h-9 rounded-lg border border-slate-300 text-slate-600 text-xs font-semibold flex items-center gap-1"
                             >
                               <XCircle className="w-3.5 h-3.5" /> 미선정
+                            </button>
+                          </div>
+                        )}
+                        {app.status === ApplicationStatus.SELECTED && (
+                          <div className="grid grid-cols-2 gap-2 pt-1.5">
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleStartChat(app.worker.id, app.worker.name)}
+                              className="h-10 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" /> 1:1 채팅하기
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleCreateContract(app)}
+                              className="h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <FileSignature className="w-3.5 h-3.5" /> 전자근로계약서
                             </button>
                           </div>
                         )}
@@ -292,29 +368,40 @@ export default function JobDetailPage() {
                 )}
               </section>
             ) : (
-              /* 구직자 뷰: 지원 폼 */
-              <form onSubmit={handleApply} className="space-y-3 pt-2 border-t border-slate-200">
-                <h2 className="text-sm font-bold text-slate-900">구직 신청하기</h2>
-                <textarea
-                  rows={3}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="구인자에게 전달할 한마디(경력, 가능 사항 등)를 입력해 주세요."
-                  disabled={job.status !== JobPostStatus.OPEN}
-                  className="w-full p-3 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
-                />
+              /* 구직자 뷰: 구인자 채팅 문의 + 지원 폼 */
+              <div className="space-y-4 pt-2 border-t border-slate-200">
                 <button
-                  type="submit"
-                  disabled={submitting || job.status !== JobPostStatus.OPEN}
-                  className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:bg-slate-300"
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleStartChat(job.employerId, job.employer?.name)}
+                  className="w-full h-11 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  {job.status !== JobPostStatus.OPEN
-                    ? '모집이 마감된 일자리입니다'
-                    : submitting
-                      ? '지원 처리 중...'
-                      : '이 일자리에 지원하기'}
+                  <MessageCircle className="w-4 h-4" /> 구인자에게 채팅으로 문의하기
                 </button>
-              </form>
+
+                <form onSubmit={handleApply} className="space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900">구직 신청하기</h2>
+                  <textarea
+                    rows={3}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="구인자에게 전달할 한마디(경력, 가능 사항 등)를 입력해 주세요."
+                    disabled={job.status !== JobPostStatus.OPEN}
+                    className="w-full p-3 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting || job.status !== JobPostStatus.OPEN}
+                    className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:bg-slate-300"
+                  >
+                    {job.status !== JobPostStatus.OPEN
+                      ? '모집이 마감된 일자리입니다'
+                      : submitting
+                        ? '지원 처리 중...'
+                        : '이 일자리에 지원하기'}
+                  </button>
+                </form>
+              </div>
             )}
 
             {/* 최종 선정 확인 모달 */}

@@ -27,7 +27,7 @@ export async function GET(
       ...dbJob,
       employer: { id: dbJob.employerId, name: dbJob.employerName },
       requirements: [],
-      _count: { applications: 0, selections: 0 },
+      _count: dbJob._count,
     });
   }
   const custom = readCustomJobsFromRequest(req).find((j) => j.id === jobId);
