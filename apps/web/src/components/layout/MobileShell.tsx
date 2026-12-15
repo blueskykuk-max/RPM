@@ -5,7 +5,9 @@ import { usePathname } from 'next/navigation';
 import {
   Bell,
   Briefcase,
+  Building2,
   ClipboardList,
+  HardHat,
   Home,
   MapPin,
   MessageCircle,
@@ -43,7 +45,7 @@ export function MobileShell({
   headerTitle = '공수래',
 }: MobileShellProps) {
   const pathname = usePathname();
-  const { activeRole: contextRole } = useAuth();
+  const { activeRole: contextRole, user } = useAuth();
   const effectiveRole = overrideRole ?? contextRole;
   const isEmployer = effectiveRole === UserRole.EMPLOYER;
   const tabs = isEmployer ? EMPLOYER_TABS : WORKER_TABS;
@@ -76,16 +78,24 @@ export function MobileShell({
             >
               <Bell className="w-4 h-4" />
             </Link>
-            <span
+            <Link
+              href={user ? '/mypage' : '/auth/login'}
               data-testid="active-role-badge"
-              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border tracking-tight ${
+              title={isEmployer ? '구인자 모드' : '구직자 모드'}
+              aria-label={`${isEmployer ? '구인자 모드' : '구직자 모드'} · ${user?.name ?? '로그인'}`}
+              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-full border tracking-tight transition-colors ${
                 isEmployer
-                  ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80'
-                  : 'bg-indigo-50/90 text-indigo-700 border-indigo-200/80'
+                  ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
+                  : 'bg-indigo-50/90 text-indigo-700 border-indigo-200/80 hover:bg-indigo-100/80'
               }`}
             >
-              {isEmployer ? '구인자 모드' : '구직자 모드'}
-            </span>
+              {isEmployer ? (
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <HardHat className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="max-w-[84px] truncate">{user?.name ?? '로그인'}</span>
+            </Link>
           </div>
         </header>
 
