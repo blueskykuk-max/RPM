@@ -71,12 +71,13 @@ interface NaverMapViewProps {
 const NAVER_MAP_KEY = process.env.NEXT_PUBLIC_NAVER_MAP_CLIENT_ID ?? '';
 
 function radiusToZoom(radiusKm: number): number {
-  if (radiusKm <= 1) return 15;
-  if (radiusKm <= 3) return 14;
   if (radiusKm <= 5) return 13;
   if (radiusKm <= 10) return 12;
   if (radiusKm <= 20) return 11;
-  return 10;
+  if (radiusKm <= 30) return 10;
+  if (radiusKm <= 50) return 9;
+  if (radiusKm <= 100) return 8;
+  return 7;
 }
 
 export function NaverMapView({

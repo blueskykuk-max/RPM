@@ -500,6 +500,83 @@ export async function dbListOpenJobs(): Promise<StoredVercelJob[]> {
   return res.rows.map(mapJobRow);
 }
 
+export async function dbListAllJobs(filters?: {
+  status?: string;
+  categoryId?: string;
+  wageType?: string;
+  q?: string;
+  beginnerOk?: boolean;
+  mealProvided?: boolean;
+  isSameDay?: boolean;
+  sort?: string;
+}) {
+  await ensureCloudSchema();
+  await getPool().query(
+    `UPDATE rpm_cloud_jobs j
+     SET status = 'CLOSED'
+     WHERE j.status = 'OPEN'
+       AND (SELECT COUNT(*) FROM rpm_cloud_applications a
+            WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) >= j.recruit_count`,
+  );
+  const res = await getPool().query(
+    `SELECT j.*,
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status != 'CANCELED') AS app_count,
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) AS sel_count
+     FROM rpm_cloud_jobs j
+     ORDER BY j.created_at DESC
+     LIMIT 200`,
+  );
+
+  let items = res.rows.map((r) => ({
+    ...mapJobRow(r),
+    _count: {
+      applications: Number(r.app_count ?? 0),
+      selections: Number(r.sel_count ?? 0),
+    },
+  }));
+
+  if (filters?.status && filters.status !== 'ALL') {
+    items = items.filter((j) => j.status === filters.status);
+  }
+  if (filters?.categoryId) {
+    items = items.filter(
+      (j) => j.category.id === filters.categoryId || j.category.parentId === filters.categoryId,
+    );
+  }
+  if (filters?.wageType) {
+    items = items.filter((j) => j.wageType === filters.wageType);
+  }
+  if (filters?.beginnerOk) {
+    items = items.filter((j) => j.beginnerOk);
+  }
+  if (filters?.mealProvided) {
+    items = items.filter((j) => j.mealProvided);
+  }
+  if (filters?.isSameDay) {
+    items = items.filter((j) => j.isSameDay);
+  }
+  if (filters?.q) {
+    const kw = filters.q.trim().toLowerCase();
+    if (kw) {
+      items = items.filter(
+        (j) =>
+          j.title.toLowerCase().includes(kw) ||
+          j.location.address.toLowerCase().includes(kw) ||
+          j.category.name.toLowerCase().includes(kw) ||
+          j.description.toLowerCase().includes(kw),
+      );
+    }
+  }
+
+  if (filters?.sort === 'wage_desc') {
+    items.sort((a, b) => b.wageAmount - a.wageAmount);
+  } else if (filters?.sort === 'work_date') {
+    items.sort((a, b) => a.workDate.localeCompare(b.workDate));
+  }
+
+  return items;
+}
+
 export async function dbListJobsByEmployer(employerId: string) {
   await ensureCloudSchema();
   await getPool().query(

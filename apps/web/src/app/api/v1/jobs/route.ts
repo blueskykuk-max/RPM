@@ -8,7 +8,7 @@ import {
 } from '@/lib/server-auth';
 import {
   dbCreateJob,
-  dbListOpenJobs,
+  dbListAllJobs,
   isCloudDbEnabled,
 } from '@/lib/vercel-db';
 import {
@@ -20,8 +20,52 @@ import {
 } from '@/lib/vercel-jobs-store';
 
 export async function GET(req: NextRequest) {
-  const items = isCloudDbEnabled() ? await dbListOpenJobs() : getAllVercelJobs(req);
-  return okResponse({ items, total: items.length, page: 1, size: 20 });
+  const sp = req.nextUrl.searchParams;
+  const status = sp.get('status') || '';
+  const categoryId = sp.get('categoryId') || '';
+  const wageType = sp.get('wageType') || '';
+  const q = sp.get('q') || '';
+  const beginnerOk = sp.get('beginnerOk') === 'true';
+  const mealProvided = sp.get('mealProvided') === 'true';
+  const isSameDay = sp.get('isSameDay') === 'true';
+  const sort = sp.get('sort') || 'latest';
+
+  if (isCloudDbEnabled()) {
+    const items = await dbListAllJobs({
+      status: status || undefined,
+      categoryId: categoryId || undefined,
+      wageType: wageType || undefined,
+      q: q || undefined,
+      beginnerOk,
+      mealProvided,
+      isSameDay,
+      sort,
+    });
+    return okResponse({ items, total: items.length, page: 1, size: items.length });
+  }
+
+  let items = getAllVercelJobs(req);
+  if (status && status !== 'ALL') items = items.filter((j) => j.status === status);
+  if (categoryId) {
+    items = items.filter((j) => j.category.id === categoryId || j.category.parentId === categoryId);
+  }
+  if (wageType) items = items.filter((j) => j.wageType === wageType);
+  if (beginnerOk) items = items.filter((j) => j.beginnerOk);
+  if (mealProvided) items = items.filter((j) => j.mealProvided);
+  if (isSameDay) items = items.filter((j) => j.isSameDay);
+  if (q.trim()) {
+    const kw = q.trim().toLowerCase();
+    items = items.filter(
+      (j) =>
+        j.title.toLowerCase().includes(kw) ||
+        j.location.address.toLowerCase().includes(kw) ||
+        j.category.name.toLowerCase().includes(kw),
+    );
+  }
+  if (sort === 'wage_desc') items.sort((a, b) => b.wageAmount - a.wageAmount);
+  else if (sort === 'work_date') items.sort((a, b) => a.workDate.localeCompare(b.workDate));
+
+  return okResponse({ items, total: items.length, page: 1, size: items.length });
 }
 
 export async function POST(req: NextRequest) {

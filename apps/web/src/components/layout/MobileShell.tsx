@@ -12,6 +12,7 @@ import {
   ClipboardList,
   HardHat,
   Home,
+  List,
   LogOut,
   MapPin,
   MessageCircle,
@@ -32,6 +33,7 @@ interface MobileShellProps {
 const WORKER_TABS = [
   { href: '/', label: '홈', icon: Home },
   { href: '/map', label: '지도', icon: MapPin },
+  { href: '/jobs', label: '목록', icon: List },
   { href: '/applications', label: '구직내역', icon: ClipboardList },
   { href: '/chat', label: '채팅', icon: MessageCircle },
   { href: '/mypage', label: '마이', icon: User },
@@ -244,12 +246,18 @@ export function MobileShell({
         {/* Floating Frosted-Glass Bottom 5-Tab Bar */}
         <nav
           aria-label="하단 메뉴"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white/92 backdrop-blur-xl border-t border-slate-200/80 px-2 py-1.5 grid grid-cols-5 z-30 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.12)] sm:rounded-b-[32px]"
+          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white/92 backdrop-blur-xl border-t border-slate-200/80 px-1.5 py-1.5 grid ${
+            tabs.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
+          } z-30 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.12)] sm:rounded-b-[32px]`}
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive =
-              tab.href === '/' ? pathname === '/' : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+              tab.href === '/'
+                ? pathname === '/'
+                : tab.href === '/jobs'
+                  ? pathname === '/jobs'
+                  : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
             return (
               <Link
                 key={tab.href}

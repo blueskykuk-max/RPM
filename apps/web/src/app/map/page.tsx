@@ -46,7 +46,7 @@ interface NearbyJobItem {
   distanceKm: number;
 }
 
-const RADIUS_OPTIONS = [1, 3, 5, 10, 20, 30];
+const RADIUS_OPTIONS = [5, 10, 20, 30, 50, 100, 300];
 const WAGE_LABELS: Record<WageType, string> = {
   HOURLY: '시급',
   DAILY: '일급',
