@@ -445,23 +445,40 @@ export async function dbGetJobById(jobId: string): Promise<
   const res = await getPool().query(
     `SELECT j.*,
       (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status != 'CANCELED') AS app_count,
-      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status = 'SELECTED') AS sel_count
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) AS sel_count
      FROM rpm_cloud_jobs j WHERE j.id = $1 LIMIT 1`,
     [jobId],
   );
   if (!res.rows[0]) return null;
   const r = res.rows[0];
+  const selections = Number(r.sel_count ?? 0);
+  const recruitCount = Number(r.recruit_count ?? 1);
+  if (String(r.status) === JobPostStatus.OPEN && selections >= recruitCount) {
+    await getPool().query(`UPDATE rpm_cloud_jobs SET status = $2 WHERE id = $1`, [
+      jobId,
+      JobPostStatus.CLOSED,
+    ]);
+    r.status = JobPostStatus.CLOSED;
+  }
   return {
     ...mapJobRow(r),
     _count: {
       applications: Number(r.app_count ?? 0),
-      selections: Number(r.sel_count ?? 0),
+      selections,
     },
   };
 }
 
 export async function dbListOpenJobs(): Promise<StoredVercelJob[]> {
   await ensureCloudSchema();
+  // Auto-close any OPEN job whose selected/contracted workers already reached recruit_count
+  await getPool().query(
+    `UPDATE rpm_cloud_jobs j
+     SET status = 'CLOSED'
+     WHERE j.status = 'OPEN'
+       AND (SELECT COUNT(*) FROM rpm_cloud_applications a
+            WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) >= j.recruit_count`,
+  );
   const res = await getPool().query(
     `SELECT * FROM rpm_cloud_jobs WHERE status = 'OPEN' ORDER BY created_at DESC LIMIT 100`,
   );
@@ -470,10 +487,18 @@ export async function dbListOpenJobs(): Promise<StoredVercelJob[]> {
 
 export async function dbListJobsByEmployer(employerId: string) {
   await ensureCloudSchema();
+  await getPool().query(
+    `UPDATE rpm_cloud_jobs j
+     SET status = 'CLOSED'
+     WHERE j.employer_id = $1 AND j.status = 'OPEN'
+       AND (SELECT COUNT(*) FROM rpm_cloud_applications a
+            WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) >= j.recruit_count`,
+    [employerId],
+  );
   const res = await getPool().query(
     `SELECT j.*,
       (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status != 'CANCELED') AS app_count,
-      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status = 'SELECTED') AS sel_count
+      (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) AS sel_count
      FROM rpm_cloud_jobs j
      WHERE j.employer_id = $1
      ORDER BY j.created_at DESC`,
@@ -648,17 +673,36 @@ export async function dbUpdateApplicationStatus(
     [applicationId, status],
   );
   const row = res.rows[0] ?? null;
+  let jobAutoClosed = false;
   if (row && status === ApplicationStatus.SELECTED) {
-    const job = await dbGetJobById(String(row.job_post_id));
-    await dbCreateNotification({
-      userId: String(row.worker_id),
-      type: 'APPLICATION_SELECTED',
-      title: '축하합니다! 작업자로 선정되었습니다',
-      body: `"${job?.title ?? '구인 공고'}"의 작업자로 최종 선정되었습니다. 1:1 채팅과 전자근로계약서를 확인해 주세요.`,
-      referenceId: String(row.job_post_id),
-    });
+    const jobId = String(row.job_post_id);
+    const jobRes = await getPool().query(
+      `SELECT id, title, employer_id, recruit_count, status,
+        (SELECT COUNT(*) FROM rpm_cloud_applications a WHERE a.job_post_id = j.id AND a.status IN ('SELECTED', 'CONTRACTED')) AS sel_count
+       FROM rpm_cloud_jobs j WHERE j.id = $1 LIMIT 1`,
+      [jobId],
+    );
+    const jobRow = jobRes.rows[0];
+    if (jobRow) {
+      const selCount = Number(jobRow.sel_count ?? 0);
+      const recruitCount = Number(jobRow.recruit_count ?? 1);
+      if (String(jobRow.status) === JobPostStatus.OPEN && selCount >= recruitCount) {
+        await getPool().query(`UPDATE rpm_cloud_jobs SET status = $2 WHERE id = $1`, [
+          jobId,
+          JobPostStatus.CLOSED,
+        ]);
+        jobAutoClosed = true;
+      }
+      await dbCreateNotification({
+        userId: String(row.worker_id),
+        type: 'APPLICATION_SELECTED',
+        title: '축하합니다! 작업자로 선정되었습니다',
+        body: `"${String(jobRow.title ?? '구인 공고')}"의 작업자로 최종 선정되었습니다. 1:1 채팅과 전자근로계약서를 확인해 주세요.`,
+        referenceId: jobId,
+      });
+    }
   }
-  return row;
+  return row ? { ...row, jobAutoClosed } : null;
 }
 
 /* ==================== Notifications ==================== */

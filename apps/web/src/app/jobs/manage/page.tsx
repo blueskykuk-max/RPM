@@ -119,7 +119,11 @@ export default function ManageJobsPage() {
                         : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    {job.status}
+                    {job.status === JobPostStatus.OPEN
+                      ? '모집중'
+                      : job.status === JobPostStatus.CLOSED
+                        ? '모집마감'
+                        : '취소됨'}
                   </span>
                 </div>
 

@@ -17,7 +17,7 @@ export async function POST(
     if (!updated) {
       return errorResponse('APPLICATION_NOT_FOUND', '지원 내역을 찾을 수 없습니다.', 404);
     }
-    return okResponse({ application: updated, jobAutoClosed: false });
+    return okResponse({ application: updated, jobAutoClosed: Boolean(updated.jobAutoClosed) });
   }
   return okResponse({ id: applicationId, status: ApplicationStatus.SELECTED, jobAutoClosed: false });
 }
