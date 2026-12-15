@@ -771,10 +771,11 @@ export async function dbCreateChatMessage(params: {
 function mapContractRow(r: Record<string, unknown>) {
   const sigs = Array.isArray(r.signatures) ? r.signatures : [];
   const createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
+  const cj = (r.content_json as Record<string, unknown>) ?? {};
   return {
     id: String(r.id),
     contractNumber: String(r.contract_number),
-    contractType: 'DAILY_LABOR',
+    contractType: String(cj.contractType ?? 'FIXED_TERM'),
     status: String(r.status) as ContractStatus,
     currentVersion: Number(r.current_version ?? 1),
     signedAt: r.signed_at ? (r.signed_at instanceof Date ? r.signed_at.toISOString() : String(r.signed_at)) : null,
@@ -792,11 +793,11 @@ function mapContractRow(r: Record<string, unknown>) {
     },
     versions: [
       {
-        id: `${r.id}-v1`,
+        id: `${r.id}-v${r.current_version ?? 1}`,
         version: Number(r.current_version ?? 1),
-        contentJson: (r.content_json as Record<string, unknown>) ?? {},
+        contentJson: cj,
         contentHash: String(r.content_hash),
-        amendReason: null,
+        amendReason: cj.rejectReason ? `거절 사유: ${String(cj.rejectReason)}` : null,
         createdAt,
       },
     ],
@@ -814,40 +815,102 @@ export async function dbCreateOrGetContract(params: {
   workerId: string;
   workerName: string;
   workerPhone: string;
+  contractType?: string;
+  contentJson?: Record<string, unknown>;
+  employerSigned?: boolean;
 }) {
   await ensureCloudSchema();
-  const existing = await getPool().query(
-    `SELECT * FROM rpm_cloud_contracts WHERE job_post_id = $1 AND worker_id = $2 LIMIT 1`,
-    [params.jobPostId, params.workerId],
-  );
-  if (existing.rows[0]) {
-    return mapContractRow(existing.rows[0]);
-  }
-
   const job = await dbGetJobById(params.jobPostId);
-  const contentJson = {
+  const contentJson: Record<string, unknown> = params.contentJson ?? {
+    contractType: params.contractType ?? 'FIXED_TERM',
+    contractTitle: '표준근로계약서 (기간의 정함이 있는 경우)',
     jobTitle: job?.title ?? '일용직 근로계약',
+    startDate: job?.workDate ?? new Date().toISOString().slice(0, 10),
+    endDate: job?.workDate ?? new Date().toISOString().slice(0, 10),
     workDate: job?.workDate ?? new Date().toISOString().slice(0, 10),
     startTime: job?.startTime ?? '09:00',
     endTime: job?.endTime ?? '18:00',
     breakMinutes: job?.breakMinutes ?? 60,
+    breakTimeText: `${job?.breakMinutes ?? 60}분`,
     workLocation: job?.location.address ?? '',
+    jobDescription: job?.description ?? job?.title ?? '',
     wageType: job?.wageType ?? 'DAILY',
     wageAmount: job?.wageAmount ?? 150000,
     payDayRule: job?.payDayRule ?? '당일 지급',
-    payMethod: job?.payMethod ?? '계좌이체',
+    payMethod: job?.payMethod ?? '근로자 명의 예금통장에 입금',
     employerName: params.employerName,
     workerName: params.workerName,
   };
   const contentHash = createHash('sha256').update(JSON.stringify(contentJson)).digest('hex');
+
+  const initialSignatures = params.employerSigned
+    ? [
+        {
+          id: randomUUID(),
+          version: 1,
+          signerRole: 'EMPLOYER',
+          contentHash,
+          signedAt: new Date().toISOString(),
+        },
+      ]
+    : [];
+
+  // 기존 계약서가 있고 새로 작성(contentJson 전달)한 경우 기존 계약서를 새 버전으로 갱신
+  const existing = await getPool().query(
+    `SELECT * FROM rpm_cloud_contracts WHERE job_post_id = $1 AND worker_id = $2 LIMIT 1`,
+    [params.jobPostId, params.workerId],
+  );
+
+  if (existing.rows[0]) {
+    if (!params.contentJson) {
+      return mapContractRow(existing.rows[0]);
+    }
+    const nextVersion = Number(existing.rows[0].current_version ?? 1) + 1;
+    const updatedSigs = params.employerSigned
+      ? [
+          {
+            id: randomUUID(),
+            version: nextVersion,
+            signerRole: 'EMPLOYER',
+            contentHash,
+            signedAt: new Date().toISOString(),
+          },
+        ]
+      : [];
+
+    const upd = await getPool().query(
+      `UPDATE rpm_cloud_contracts
+       SET status = $2, current_version = $3, content_json = $4::jsonb, content_hash = $5, signatures = $6::jsonb, signed_at = NULL
+       WHERE id = $1 RETURNING *`,
+      [
+        existing.rows[0].id,
+        ContractStatus.SENT,
+        nextVersion,
+        JSON.stringify(contentJson),
+        contentHash,
+        JSON.stringify(updatedSigs),
+      ],
+    );
+
+    await dbCreateNotification({
+      userId: params.workerId,
+      type: 'CONTRACT_SENT',
+      title: '전자근로계약서가 전송되었습니다',
+      body: `"${String(contentJson.jobTitle ?? job?.title ?? '근로계약')}" 표준근로계약서를 확인하고 수용 여부를 결정해 주세요.`,
+      referenceId: String(existing.rows[0].id),
+    });
+
+    return mapContractRow(upd.rows[0]);
+  }
+
   const contractNumber = `RPM-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
   const id = randomUUID();
 
   const res = await getPool().query(
     `INSERT INTO rpm_cloud_contracts (
       id, contract_number, job_post_id, employer_id, employer_name, employer_phone,
-      worker_id, worker_name, worker_phone, status, current_version, content_json, content_hash
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11::jsonb,$12) RETURNING *`,
+      worker_id, worker_name, worker_phone, status, current_version, content_json, content_hash, signatures
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11::jsonb,$12,$13::jsonb) RETURNING *`,
     [
       id,
       contractNumber,
@@ -861,6 +924,7 @@ export async function dbCreateOrGetContract(params: {
       ContractStatus.SENT,
       JSON.stringify(contentJson),
       contentHash,
+      JSON.stringify(initialSignatures),
     ],
   );
 
@@ -868,11 +932,43 @@ export async function dbCreateOrGetContract(params: {
     userId: params.workerId,
     type: 'CONTRACT_SENT',
     title: '전자근로계약서가 도착했습니다',
-    body: `"${contentJson.jobTitle}" 전자근로계약서를 확인하고 서명해 주세요.`,
+    body: `"${String(contentJson.jobTitle ?? job?.title ?? '근로계약')}" 표준근로계약서를 확인하고 수용 여부를 결정해 주세요.`,
     referenceId: id,
   });
 
   return mapContractRow(res.rows[0]);
+}
+
+export async function dbRejectContract(contractId: string, userId: string, reason: string) {
+  await ensureCloudSchema();
+  const res = await getPool().query(`SELECT * FROM rpm_cloud_contracts WHERE id = $1 LIMIT 1`, [
+    contractId,
+  ]);
+  const r = res.rows[0];
+  if (!r) return null;
+
+  const cj: Record<string, unknown> = {
+    ...((r.content_json as Record<string, unknown>) ?? {}),
+    rejectReason: reason,
+    rejectedBy: userId,
+    rejectedAt: new Date().toISOString(),
+  };
+
+  const upd = await getPool().query(
+    `UPDATE rpm_cloud_contracts SET status = $2, content_json = $3::jsonb WHERE id = $1 RETURNING *`,
+    [contractId, ContractStatus.REJECTED, JSON.stringify(cj)],
+  );
+
+  const notifyTarget = String(r.employer_id) === userId ? String(r.worker_id) : String(r.employer_id);
+  await dbCreateNotification({
+    userId: notifyTarget,
+    type: 'CONTRACT_REJECTED',
+    title: '전자근로계약서가 거절(수정 요청)되었습니다',
+    body: `"${String(cj.jobTitle ?? '전자계약서')}" 사유: ${reason}`,
+    referenceId: contractId,
+  });
+
+  return mapContractRow(upd.rows[0]);
 }
 
 export async function dbListContractsForUser(userId: string) {
@@ -941,9 +1037,16 @@ export async function dbSignContract(contractId: string, userId: string) {
     [contractId, JSON.stringify(sigs), nextStatus, bothSigned],
   );
 
-  // Auto-create work record & payment once signed
+  // Auto-create work record & payment once signed + notify both parties
   if (bothSigned) {
     const cj = (r.content_json as Record<string, unknown>) ?? {};
+    await dbCreateNotification({
+      userId: String(r.employer_id),
+      type: 'CONTRACT_SIGNED',
+      title: '전자근로계약이 최종 체결되었습니다',
+      body: `"${String(cj.jobTitle ?? '현장 근무')}" 계약서가 양측 서명으로 체결되어 근무 일정과 급여 정산이 생성되었습니다.`,
+      referenceId: contractId,
+    });
     const existingWork = await getPool().query(
       `SELECT id FROM rpm_cloud_work_records WHERE contract_id = $1 LIMIT 1`,
       [contractId],

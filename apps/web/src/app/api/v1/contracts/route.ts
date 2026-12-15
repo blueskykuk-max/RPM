@@ -29,6 +29,9 @@ export async function POST(req: NextRequest) {
     workerId?: string;
     workerName?: string;
     workerPhone?: string;
+    contractType?: string;
+    contentJson?: Record<string, unknown>;
+    employerSigned?: boolean;
   } | null;
 
   if (!body?.jobPostId || !body?.workerId) {
@@ -45,6 +48,9 @@ export async function POST(req: NextRequest) {
       workerId: body.workerId,
       workerName: worker?.name ?? body.workerName ?? '작업자',
       workerPhone: worker?.phoneNumber ?? body.workerPhone ?? '010-0000-0000',
+      contractType: body.contractType,
+      contentJson: body.contentJson,
+      employerSigned: Boolean(body.employerSigned),
     });
     return okResponse(created, 201);
   }

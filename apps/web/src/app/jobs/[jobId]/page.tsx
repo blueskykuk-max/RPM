@@ -191,27 +191,15 @@ export default function JobDetailPage() {
     }
   };
 
-  const handleCreateContract = async (app: ApplicantItem) => {
+  const handleCreateContract = (app: ApplicantItem) => {
     if (!job) return;
-    setError(null);
-    setSubmitting(true);
-    try {
-      const contract = await apiRequest<{ id: string }>('/contracts', {
-        method: 'POST',
-        auth: 'user',
-        body: JSON.stringify({
-          jobPostId: job.id,
-          workerId: app.worker.id,
-          workerName: app.worker.name,
-          workerPhone: app.worker.phoneNumber,
-        }),
-      });
-      router.push(`/contracts/${contract.id}`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '전자근로계약서 생성에 실패했습니다.');
-    } finally {
-      setSubmitting(false);
-    }
+    const qs = new URLSearchParams({
+      jobPostId: job.id,
+      workerId: app.worker.id,
+      workerName: app.worker.name,
+      workerPhone: app.worker.phoneNumber,
+    });
+    router.push(`/contracts/new?${qs.toString()}`);
   };
 
   return (
