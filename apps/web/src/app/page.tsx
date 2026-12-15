@@ -2,11 +2,21 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { UserRole, WageType } from '@rpm/shared';
+import {
+  ApplicationStatus,
+  ContractStatus,
+  JobPostStatus,
+  PaymentStatus,
+  UserRole,
+  WageType,
+  WorkRecordStatus,
+} from '@rpm/shared';
 import {
   ArrowRight,
   Briefcase,
+  CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   FileSignature,
   MapPin,
   ShieldCheck,
@@ -31,15 +41,75 @@ interface PreviewJob {
   mealProvided: boolean;
 }
 
+interface EmployerJobSummary {
+  id: string;
+  title: string;
+  status: JobPostStatus;
+  recruitCount: number;
+  _count: { applications: number; selections: number };
+}
+
+interface WorkerAppSummary {
+  id: string;
+  status: ApplicationStatus;
+  contract?: { id: string; status: ContractStatus } | null;
+  jobPost: { id: string; title: string; workDate: string };
+}
+
+interface ContractSummary {
+  id: string;
+  status: ContractStatus;
+  employer: { id: string; name: string };
+  worker: { id: string; name: string };
+  jobPost: { id: string; title: string };
+}
+
+interface WorkRecordSummary {
+  id: string;
+  status: WorkRecordStatus;
+  employerConfirmed?: boolean;
+  workerConfirmed?: boolean;
+  workDate: string;
+  contract?: { jobPost?: { title?: string } };
+  jobPost?: { title?: string };
+}
+
+interface PaymentSummary {
+  id: string;
+  payerId: string;
+  payeeId: string;
+  amount: number;
+  status: PaymentStatus;
+  contract?: { jobPost?: { title?: string } };
+}
+
+interface TodoItem {
+  id: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  tone: 'blue' | 'emerald' | 'amber' | 'rose';
+}
+
 const WAGE_LABELS: Record<WageType, string> = {
   HOURLY: '시급',
   DAILY: '일급',
   PER_TASK: '건별',
 };
 
+const TONE_BADGE_CLASS: Record<TodoItem['tone'], string> = {
+  blue: 'bg-blue-500/20 text-blue-200 border-blue-400/30',
+  emerald: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30',
+  amber: 'bg-amber-500/20 text-amber-200 border-amber-400/30',
+  rose: 'bg-rose-500/20 text-rose-200 border-rose-400/30',
+};
+
 export default function HomePage() {
   const { user, activeRole } = useAuth();
   const [nearbyJobs, setNearbyJobs] = useState<PreviewJob[]>([]);
+  const [todos, setTodos] = useState<TodoItem[]>([]);
+  const [loadingTodos, setLoadingTodos] = useState(false);
 
   useEffect(() => {
     apiRequest<{ items: PreviewJob[] }>(
@@ -50,52 +120,298 @@ export default function HomePage() {
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    if (!user) {
+      setTodos([]);
+      setLoadingTodos(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingTodos(true);
+
+    const isEmployer = activeRole === UserRole.EMPLOYER;
+
+    Promise.all([
+      apiRequest<ContractSummary[]>('/contracts', { method: 'GET', auth: 'user' }).catch(() => []),
+      apiRequest<WorkRecordSummary[]>('/work-records/me', { method: 'GET', auth: 'user' }).catch(() => []),
+      apiRequest<PaymentSummary[]>('/payments/me', { method: 'GET', auth: 'user' }).catch(() => []),
+      isEmployer
+        ? apiRequest<EmployerJobSummary[]>('/jobs/mine', { method: 'GET', auth: 'user' }).catch(() => [])
+        : Promise.resolve<EmployerJobSummary[]>([]),
+      !isEmployer
+        ? apiRequest<WorkerAppSummary[]>('/applications/me', { method: 'GET', auth: 'user' }).catch(() => [])
+        : Promise.resolve<WorkerAppSummary[]>([]),
+    ])
+      .then(([contracts, workRecords, payments, myJobs, myApps]) => {
+        if (cancelled) return;
+        const next: TodoItem[] = [];
+
+        if (isEmployer) {
+          // 1. 지원자 선정이 필요한 모집중 공고
+          for (const job of myJobs) {
+            if (
+              job.status === JobPostStatus.OPEN &&
+              job._count.applications > 0 &&
+              job._count.selections < job.recruitCount
+            ) {
+              next.push({
+                id: `emp-select-${job.id}`,
+                badge: '지원자 선정',
+                title: job.title,
+                subtitle: `지원자 ${job._count.applications}명 확인 · 선정 ${job._count.selections}/${job.recruitCount}명`,
+                href: `/jobs/${job.id}`,
+                tone: 'blue',
+              });
+            }
+          }
+
+          // 2. 수정 요청(거절)된 전자계약서 재발송 필요
+          for (const c of contracts) {
+            if (c.employer.id === user.id && c.status === ContractStatus.REJECTED) {
+              next.push({
+                id: `emp-contract-rej-${c.id}`,
+                badge: '계약 수정요청',
+                title: c.jobPost.title,
+                subtitle: `${c.worker.name}님이 수정 요청 · 계약서 확인 및 재발송`,
+                href: `/contracts/${c.id}`,
+                tone: 'rose',
+              });
+            } else if (c.employer.id === user.id && c.status === ContractStatus.DRAFT) {
+              next.push({
+                id: `emp-contract-draft-${c.id}`,
+                badge: '계약 발송대기',
+                title: c.jobPost.title,
+                subtitle: `${c.worker.name}님에게 전자계약서 서명 및 발송`,
+                href: `/contracts/${c.id}`,
+                tone: 'amber',
+              });
+            }
+          }
+
+          // 3. 근무 완료 확인 필요
+          for (const w of workRecords) {
+            if (w.status !== WorkRecordStatus.COMPLETED && !w.employerConfirmed) {
+              next.push({
+                id: `emp-work-${w.id}`,
+                badge: '근무 확인',
+                title: w.contract?.jobPost?.title ?? w.jobPost?.title ?? '현장 근무',
+                subtitle: `${(w.workDate ?? '').slice(0, 10)} · 근무 완료 확인을 제출해 주세요`,
+                href: '/work',
+                tone: 'emerald',
+              });
+            }
+          }
+
+          // 4. 급여 지급 등록 필요
+          for (const p of payments) {
+            if (p.payerId === user.id && p.status === PaymentStatus.PENDING) {
+              next.push({
+                id: `emp-pay-${p.id}`,
+                badge: '급여 지급',
+                title: p.contract?.jobPost?.title ?? '급여 정산',
+                subtitle: `${Number(p.amount ?? 0).toLocaleString()}원 지급 등록 대기`,
+                href: '/payments',
+                tone: 'amber',
+              });
+            }
+          }
+        } else {
+          // 구직자 모드
+          // 1. 전자계약서 검토 및 서명 대기 (최우선)
+          for (const c of contracts) {
+            if (c.worker.id === user.id && c.status === ContractStatus.SENT) {
+              next.push({
+                id: `wrk-contract-sign-${c.id}`,
+                badge: '계약 서명요청',
+                title: c.jobPost.title,
+                subtitle: `${c.employer.name}님이 발송한 표준근로계약서 검토 및 서명`,
+                href: `/contracts/${c.id}`,
+                tone: 'blue',
+              });
+            }
+          }
+
+          // 2. 작업자 선정 완료 (계약 대기)
+          for (const app of myApps) {
+            if (app.status === ApplicationStatus.SELECTED && !app.contract) {
+              next.push({
+                id: `wrk-selected-${app.id}`,
+                badge: '선정 완료',
+                title: app.jobPost.title,
+                subtitle: '작업자로 선정됨 · 구인자 채팅 및 진행 상태 확인',
+                href: `/jobs/${app.jobPost.id}`,
+                tone: 'emerald',
+              });
+            }
+          }
+
+          // 3. 근무 완료 확인 필요
+          for (const w of workRecords) {
+            if (w.status !== WorkRecordStatus.COMPLETED && !w.workerConfirmed) {
+              next.push({
+                id: `wrk-work-${w.id}`,
+                badge: '근무 확인',
+                title: w.contract?.jobPost?.title ?? w.jobPost?.title ?? '현장 근무',
+                subtitle: `${(w.workDate ?? '').slice(0, 10)} · 근무 완료 확인을 제출해 주세요`,
+                href: '/work',
+                tone: 'emerald',
+              });
+            }
+          }
+
+          // 4. 급여 수령 확인 필요
+          for (const p of payments) {
+            if (p.payeeId === user.id && p.status === PaymentStatus.CONFIRM_PENDING) {
+              next.push({
+                id: `wrk-pay-${p.id}`,
+                badge: '급여 수령확인',
+                title: p.contract?.jobPost?.title ?? '급여 정산',
+                subtitle: `${Number(p.amount ?? 0).toLocaleString()}원 입금 확인해 주세요`,
+                href: '/payments',
+                tone: 'amber',
+              });
+            }
+          }
+
+          // 5. 지원 완료 (결과 대기중)
+          const pendingApps = myApps.filter((a) => a.status === ApplicationStatus.APPLIED);
+          if (pendingApps.length > 0) {
+            next.push({
+              id: 'wrk-applied-summary',
+              badge: '지원 결과대기',
+              title:
+                pendingApps.length === 1
+                  ? pendingApps[0].jobPost.title
+                  : `${pendingApps[0].jobPost.title} 외 ${pendingApps.length - 1}건`,
+              subtitle: `지원 완료 ${pendingApps.length}건 · 내 구직 신청 내역 확인`,
+              href: '/applications',
+              tone: 'blue',
+            });
+          }
+        }
+
+        setTodos(next.slice(0, 4));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTodos(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeRole]);
+
   return (
     <MobileShell headerTitle="공수래">
       <div className="p-5 space-y-6">
-        {/* Flagship Dark Obsidian Hero Card */}
-        <section className="rpm-hero-dark rounded-[26px] p-6 text-white relative overflow-hidden">
+        {/* Flagship Dark Obsidian Hero Card with Live Actionable To-Do List */}
+        <section className="rpm-hero-dark rounded-[26px] p-5 text-white relative overflow-hidden">
           <div className="absolute -right-10 -top-10 w-44 h-44 rounded-full bg-indigo-500/20 blur-2xl pointer-events-none" />
           <div className="absolute -left-8 -bottom-12 w-36 h-36 rounded-full bg-blue-500/15 blur-2xl pointer-events-none" />
 
           <div className="relative space-y-4">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] font-semibold text-indigo-100">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              중개수수료 0% · 전국 실시간 직거래
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] font-semibold text-indigo-100">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                중개수수료 0% · 전국 실시간 직거래
+              </div>
+              {user && (
+                <span className="text-[11px] font-bold text-indigo-200">
+                  해야 할 일 {todos.length}건
+                </span>
+              )}
             </div>
 
-            <div className="rounded-2xl overflow-hidden border border-white/15 shadow-lg bg-slate-950/40">
-              <img
-                src="/images/hero-magnet-match.jpg"
-                alt="사장님과 일꾼이 찾아오는 공수래 직거래 매칭"
-                className="w-full h-40 object-cover object-center"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <h1 className="text-[22px] font-extrabold leading-[1.3] tracking-tight">
-                {user ? (
-                  <>
-                    {user.name}님,
-                    <br />
-                    오늘의 맞춤 일자리를 확인하세요
-                  </>
-                ) : (
-                  <>
-                    내 주변 일용직 매칭,
-                    <br />
-                    신뢰할 수 있는 직거래로
-                  </>
+            {/* 구인/구직 해야 할 일 대시보드 (기존 배너 이미지 대체) */}
+            <div className="rounded-2xl bg-white/[0.08] border border-white/15 backdrop-blur-md p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <ClipboardCheck className="w-4 h-4 text-amber-300" />
+                  {user
+                    ? activeRole === UserRole.EMPLOYER
+                      ? '지금 해야 할 구인 업무'
+                      : '지금 해야 할 구직 업무'
+                    : '공수래 시작하기'}
+                </p>
+                {user && (
+                  <Link
+                    href={activeRole === UserRole.EMPLOYER ? '/jobs/manage' : '/applications'}
+                    className="text-[11px] font-semibold text-indigo-200 hover:text-white flex items-center gap-0.5"
+                  >
+                    전체보기 <ChevronRight className="w-3 h-3" />
+                  </Link>
                 )}
-              </h1>
-              <p className="text-[13px] text-slate-300 leading-relaxed">
-                GPS 반경 검색부터 불변 전자근로계약, 상호 평가까지
-                <br />
-                투명하고 안전한 일자리 거래를 시작하세요.
-              </p>
+              </div>
+
+              {!user ? (
+                <div className="space-y-2">
+                  <Link
+                    href="/auth/login"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">휴대폰 1분 로그인 · 회원가입</p>
+                      <p className="text-[11px] text-slate-300 truncate">
+                        구직 지원, 전자계약서 서명, 급여 정산을 바로 이용하세요
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-indigo-200 shrink-0" />
+                  </Link>
+                  <Link
+                    href="/map"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">내 주변 실시간 일자리 지도 보기</p>
+                      <p className="text-[11px] text-slate-300 truncate">
+                        가까운 일자리를 지도에서 확인하고 바로 지원하세요
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-indigo-200 shrink-0" />
+                  </Link>
+                </div>
+              ) : loadingTodos ? (
+                <p className="py-4 text-center text-xs text-slate-300">진행 중인 업무를 확인하는 중...</p>
+              ) : todos.length === 0 ? (
+                <div className="py-3 px-2 flex items-center gap-2.5 text-slate-200">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white">현재 대기 중인 업무가 없습니다</p>
+                    <p className="text-[11px] text-slate-300">
+                      {activeRole === UserRole.EMPLOYER
+                        ? '새 구인정보를 등록해 필요한 일손을 빠르게 찾아보세요.'
+                        : '주변 일자리 지도에서 원하는 일자리에 바로 지원해 보세요.'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {todos.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={item.href}
+                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${TONE_BADGE_CLASS[item.tone]}`}
+                          >
+                            {item.badge}
+                          </span>
+                          <p className="text-xs font-bold text-white truncate">{item.title}</p>
+                        </div>
+                        <p className="text-[11px] text-slate-300 truncate">{item.subtitle}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-indigo-200 shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <div className="flex gap-2.5 pt-1">
+            <div className="flex gap-2.5 pt-0.5">
               {activeRole === UserRole.EMPLOYER ? (
                 <Link
                   href="/jobs/new"
@@ -187,7 +503,7 @@ export default function HomePage() {
               <h2 className="text-[15px] font-extrabold text-slate-900 tracking-tight">
                 지금 모집 중인 주변 일자리
               </h2>
-              <p className="text-[11px] text-slate-500">실시간 PostGIS 위치 기반 추천</p>
+              <p className="text-[11px] text-slate-500">실시간 위치 기반 추천</p>
             </div>
             <Link
               href="/map"
