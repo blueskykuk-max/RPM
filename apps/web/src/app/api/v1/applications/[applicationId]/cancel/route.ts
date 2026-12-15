@@ -9,6 +9,7 @@ import {
   verifyPayload,
 } from '@/lib/server-auth';
 import { APPLICATIONS_COOKIE, StoredVercelApplication } from '@/lib/vercel-jobs-store';
+import { dbUpdateApplicationStatus, isCloudDbEnabled } from '@/lib/vercel-db';
 
 export async function POST(
   req: NextRequest,
@@ -20,6 +21,15 @@ export async function POST(
   }
 
   const { applicationId } = await context.params;
+
+  if (isCloudDbEnabled()) {
+    const updated = await dbUpdateApplicationStatus(applicationId, ApplicationStatus.CANCELED);
+    if (!updated) {
+      return errorResponse('APPLICATION_NOT_FOUND', '지원 내역을 찾을 수 없습니다.', 404);
+    }
+    return okResponse(updated);
+  }
+
   let list: StoredVercelApplication[] = [];
   const rawCookie = req.cookies.get(APPLICATIONS_COOKIE)?.value;
   if (rawCookie) {
