@@ -261,6 +261,13 @@ export async function ensureCloudSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await p.query(`
+        CREATE TABLE IF NOT EXISTS rpm_cloud_notification_settings (
+          user_id TEXT PRIMARY KEY,
+          settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
@@ -1637,4 +1644,87 @@ export async function dbUpsertEmployerProfile(
     [userId, JSON.stringify(merged)],
   );
   return dbGetEmployerProfile(userId);
+}
+
+/* ==================== Notification Settings ==================== */
+
+export interface CloudNotificationSettings {
+  jobMatchEnabled: boolean;
+  chatEnabled: boolean;
+  contractEnabled: boolean;
+  marketingEnabled: boolean;
+  hasSaved: boolean;
+}
+
+const DEFAULT_NOTIFICATION_SETTINGS: CloudNotificationSettings = {
+  jobMatchEnabled: true,
+  chatEnabled: true,
+  contractEnabled: true,
+  marketingEnabled: false,
+  hasSaved: false,
+};
+
+export async function dbGetNotificationSettings(
+  userId: string,
+): Promise<CloudNotificationSettings> {
+  await ensureCloudSchema();
+  const res = await getPool().query(
+    `SELECT settings_json FROM rpm_cloud_notification_settings WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  if (!res.rows[0]) {
+    return { ...DEFAULT_NOTIFICATION_SETTINGS };
+  }
+  const s = (res.rows[0].settings_json as Record<string, unknown>) ?? {};
+  return {
+    jobMatchEnabled:
+      typeof s.jobMatchEnabled === 'boolean'
+        ? s.jobMatchEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.jobMatchEnabled,
+    chatEnabled:
+      typeof s.chatEnabled === 'boolean'
+        ? s.chatEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.chatEnabled,
+    contractEnabled:
+      typeof s.contractEnabled === 'boolean'
+        ? s.contractEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.contractEnabled,
+    marketingEnabled:
+      typeof s.marketingEnabled === 'boolean'
+        ? s.marketingEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.marketingEnabled,
+    hasSaved: true,
+  };
+}
+
+export async function dbUpsertNotificationSettings(
+  userId: string,
+  payload: Partial<CloudNotificationSettings>,
+): Promise<CloudNotificationSettings> {
+  await ensureCloudSchema();
+  const current = await dbGetNotificationSettings(userId);
+  const next: CloudNotificationSettings = {
+    jobMatchEnabled:
+      typeof payload.jobMatchEnabled === 'boolean'
+        ? payload.jobMatchEnabled
+        : current.jobMatchEnabled,
+    chatEnabled:
+      typeof payload.chatEnabled === 'boolean' ? payload.chatEnabled : current.chatEnabled,
+    contractEnabled:
+      typeof payload.contractEnabled === 'boolean'
+        ? payload.contractEnabled
+        : current.contractEnabled,
+    marketingEnabled:
+      typeof payload.marketingEnabled === 'boolean'
+        ? payload.marketingEnabled
+        : current.marketingEnabled,
+    hasSaved: true,
+  };
+  await getPool().query(
+    `INSERT INTO rpm_cloud_notification_settings (user_id, settings_json, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (user_id) DO UPDATE SET settings_json = $2::jsonb, updated_at = NOW()`,
+    [userId, JSON.stringify(next)],
+  );
+  return next;
 }
