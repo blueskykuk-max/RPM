@@ -1181,33 +1181,87 @@ export async function dbSignContract(contractId: string, userId: string) {
 export async function dbListWorkRecordsForUser(userId: string, status?: string) {
   await ensureCloudSchema();
   const res = await getPool().query(
-    `SELECT * FROM rpm_cloud_work_records
-     WHERE (employer_id = $1 OR worker_id = $1)
-       AND ($2::text IS NULL OR status = $2)
-     ORDER BY created_at DESC`,
-    [userId, status || null],
+    `SELECT w.*, c.contract_number,
+            COALESCE((c.content_json->>'wageAmount')::int, 0) AS contract_wage
+     FROM rpm_cloud_work_records w
+     LEFT JOIN rpm_cloud_contracts c ON c.id = w.contract_id
+     WHERE (w.employer_id = $1 OR w.worker_id = $1)
+     ORDER BY w.created_at DESC`,
+    [userId],
   );
-  return res.rows.map((r) => ({
-    id: String(r.id),
-    status: String(r.status),
-    employerConfirmed: Boolean(r.employer_confirmed),
-    workerConfirmed: Boolean(r.worker_confirmed),
-    workDate: String(r.work_date),
-    startTime: String(r.start_time),
-    endTime: String(r.end_time),
-    employerId: String(r.employer_id),
-    workerId: String(r.worker_id),
-    employer: { id: String(r.employer_id), name: String(r.employer_name) },
-    worker: { id: String(r.worker_id), name: String(r.worker_name) },
-    jobPost: {
-      id: String(r.job_post_id),
-      title: String(r.job_title),
+  const mapped = res.rows.map((r) => {
+    const rawStatus = String(r.status);
+    const normalizedStatus =
+      rawStatus === 'PENDING_CONFIRMATION'
+        ? 'CONFIRM_PENDING'
+        : rawStatus === 'DISPUTED'
+          ? 'DISPUTE_REVIEW'
+          : rawStatus;
+
+    const confirmations: Array<{
+      id: string;
+      confirmerRole: string;
+      isCompleted: boolean;
+      actualMinutes: number | null;
+      extraMinutes: number;
+    }> = [];
+    if (Boolean(r.employer_confirmed)) {
+      confirmations.push({
+        id: `${String(r.id)}-emp`,
+        confirmerRole: '구인자',
+        isCompleted: true,
+        actualMinutes: 480,
+        extraMinutes: 0,
+      });
+    }
+    if (Boolean(r.worker_confirmed)) {
+      confirmations.push({
+        id: `${String(r.id)}-wrk`,
+        confirmerRole: '구직자',
+        isCompleted: true,
+        actualMinutes: 480,
+        extraMinutes: 0,
+      });
+    }
+
+    return {
+      id: String(r.id),
+      contractId: String(r.contract_id),
+      status: normalizedStatus,
+      employerConfirmed: Boolean(r.employer_confirmed),
+      workerConfirmed: Boolean(r.worker_confirmed),
       workDate: String(r.work_date),
+      scheduledStart: String(r.start_time),
+      scheduledEnd: String(r.end_time),
       startTime: String(r.start_time),
       endTime: String(r.end_time),
-    },
-    confirmations: [],
-  }));
+      actualMinutes: normalizedStatus === 'COMPLETED' ? 480 : null,
+      employerId: String(r.employer_id),
+      workerId: String(r.worker_id),
+      employer: { id: String(r.employer_id), name: String(r.employer_name) },
+      worker: { id: String(r.worker_id), name: String(r.worker_name) },
+      contract: {
+        id: String(r.contract_id),
+        contractNumber: String(r.contract_number ?? `RPM-${String(r.contract_id).slice(0, 8)}`),
+        jobPost: {
+          id: String(r.job_post_id),
+          title: String(r.job_title),
+          wageAmount: Number(r.contract_wage ?? 0),
+        },
+      },
+      jobPost: {
+        id: String(r.job_post_id),
+        title: String(r.job_title),
+        workDate: String(r.work_date),
+        startTime: String(r.start_time),
+        endTime: String(r.end_time),
+      },
+      confirmations,
+    };
+  });
+
+  if (!status) return mapped;
+  return mapped.filter((item) => item.status === status);
 }
 
 export async function dbConfirmWorkRecord(workRecordId: string, userId: string, completed: boolean) {
@@ -1222,10 +1276,10 @@ export async function dbConfirmWorkRecord(workRecordId: string, userId: string, 
   const empDone = isEmployer ? completed : Boolean(r.employer_confirmed);
   const wrkDone = !isEmployer ? completed : Boolean(r.worker_confirmed);
   const nextStatus = !completed
-    ? 'DISPUTED'
+    ? 'DISPUTE_REVIEW'
     : empDone && wrkDone
       ? 'COMPLETED'
-      : 'PENDING_CONFIRMATION';
+      : 'CONFIRM_PENDING';
 
   const updated = await getPool().query(
     `UPDATE rpm_cloud_work_records
@@ -1233,36 +1287,63 @@ export async function dbConfirmWorkRecord(workRecordId: string, userId: string, 
      WHERE id = $1 RETURNING *`,
     [workRecordId, empDone, wrkDone, nextStatus],
   );
-  return updated.rows[0];
+  return {
+    ...updated.rows[0],
+    status: nextStatus,
+  };
 }
 
 export async function dbListPaymentsForUser(userId: string) {
   await ensureCloudSchema();
   const res = await getPool().query(
-    `SELECT * FROM rpm_cloud_payments WHERE payer_id = $1 OR payee_id = $1 ORDER BY created_at DESC`,
+    `SELECT p.*, c.contract_number, c.job_post_id
+     FROM rpm_cloud_payments p
+     LEFT JOIN rpm_cloud_contracts c ON c.id = p.contract_id
+     WHERE p.payer_id = $1 OR p.payee_id = $1
+     ORDER BY p.created_at DESC`,
     [userId],
   );
-  return res.rows.map((r) => ({
-    id: String(r.id),
-    amount: Number(r.amount),
-    payMethod: String(r.pay_method),
-    status: String(r.status),
-    memo: r.memo ? String(r.memo) : null,
-    paidAt: r.paid_at ? (r.paid_at instanceof Date ? r.paid_at.toISOString() : String(r.paid_at)) : null,
-    confirmedAt: r.confirmed_at
-      ? r.confirmed_at instanceof Date
-        ? r.confirmed_at.toISOString()
-        : String(r.confirmed_at)
-      : null,
-    payerId: String(r.payer_id),
-    payeeId: String(r.payee_id),
-    payer: { id: String(r.payer_id), name: String(r.payer_name) },
-    payee: { id: String(r.payee_id), name: String(r.payee_name), phoneNumber: String(r.payee_phone) },
-    workRecord: {
-      id: String(r.work_record_id),
-      jobPost: { title: String(r.job_title), workDate: String(r.work_date) },
-    },
-  }));
+  return res.rows.map((r) => {
+    const rawStatus = String(r.status);
+    const normalizedStatus =
+      rawStatus === 'UNPAID'
+        ? 'PENDING'
+        : rawStatus === 'PAID_PENDING_CONFIRM'
+          ? 'CONFIRM_PENDING'
+          : rawStatus;
+
+    return {
+      id: String(r.id),
+      contractId: String(r.contract_id),
+      amount: Number(r.amount),
+      payMethod: String(r.pay_method),
+      status: normalizedStatus,
+      memo: r.memo ? String(r.memo) : null,
+      paidAt: r.paid_at ? (r.paid_at instanceof Date ? r.paid_at.toISOString() : String(r.paid_at)) : null,
+      confirmedAt: r.confirmed_at
+        ? r.confirmed_at instanceof Date
+          ? r.confirmed_at.toISOString()
+          : String(r.confirmed_at)
+        : null,
+      payerId: String(r.payer_id),
+      payeeId: String(r.payee_id),
+      payer: { id: String(r.payer_id), name: String(r.payer_name) },
+      payee: { id: String(r.payee_id), name: String(r.payee_name), phoneNumber: String(r.payee_phone) },
+      contract: {
+        id: String(r.contract_id),
+        contractNumber: String(r.contract_number ?? `RPM-${String(r.contract_id).slice(0, 8)}`),
+        jobPost: {
+          id: String(r.job_post_id ?? ''),
+          title: String(r.job_title),
+          workDate: String(r.work_date),
+        },
+      },
+      workRecord: {
+        id: String(r.work_record_id),
+        jobPost: { title: String(r.job_title), workDate: String(r.work_date) },
+      },
+    };
+  });
 }
 
 export async function dbUpdatePaymentStatus(
@@ -1277,7 +1358,7 @@ export async function dbUpdatePaymentStatus(
          amount = COALESCE($3, amount),
          pay_method = COALESCE($4, pay_method),
          memo = COALESCE($5, memo),
-         paid_at = CASE WHEN $2 = 'PAID_PENDING_CONFIRM' THEN NOW() ELSE paid_at END,
+         paid_at = CASE WHEN $2 IN ('CONFIRM_PENDING', 'PAID_PENDING_CONFIRM') THEN NOW() ELSE paid_at END,
          confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN NOW() ELSE confirmed_at END
      WHERE id = $1 RETURNING *`,
     [paymentId, status, extra?.amount ?? null, extra?.payMethod ?? null, extra?.memo ?? null],

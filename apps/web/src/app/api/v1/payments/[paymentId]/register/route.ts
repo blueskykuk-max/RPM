@@ -15,7 +15,7 @@ export async function POST(
     memo?: string;
   } | null;
   if (isCloudDbEnabled()) {
-    const updated = await dbUpdatePaymentStatus(paymentId, 'PAID_PENDING_CONFIRM', {
+    const updated = await dbUpdatePaymentStatus(paymentId, 'CONFIRM_PENDING', {
       amount: body?.amount,
       payMethod: body?.payMethod,
       memo: body?.memo,

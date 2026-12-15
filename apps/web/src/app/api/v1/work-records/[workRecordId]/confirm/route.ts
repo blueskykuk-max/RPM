@@ -11,13 +11,20 @@ export async function POST(
     return errorResponse('UNAUTHORIZED', '로그인이 필요합니다.', 401);
   }
   const { workRecordId } = await context.params;
-  const body = (await req.json().catch(() => null)) as { completed?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as {
+    completed?: boolean;
+    isCompleted?: boolean;
+  } | null;
+  const isCompleted = body?.isCompleted ?? body?.completed ?? true;
   if (isCloudDbEnabled()) {
-    const updated = await dbConfirmWorkRecord(workRecordId, user.id, body?.completed !== false);
+    const updated = await dbConfirmWorkRecord(workRecordId, user.id, isCompleted !== false);
     if (!updated) {
       return errorResponse('WORK_RECORD_NOT_FOUND', '근무 일정을 찾을 수 없습니다.', 404);
     }
-    return okResponse({ workRecord: updated, disputeCase: null });
+    return okResponse({
+      workRecord: updated,
+      disputeCase: updated.status === 'DISPUTE_REVIEW' ? { id: workRecordId } : null,
+    });
   }
   return errorResponse('WORK_RECORD_NOT_FOUND', '근무 일정을 찾을 수 없습니다.', 404);
 }

@@ -172,28 +172,41 @@ export default function PaymentsPage() {
                 <article key={p.id} className="p-4 rounded-xl border border-slate-200 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="text-[11px] font-mono text-slate-500">{p.contract.contractNumber}</span>
-                      <h2 className="text-sm font-bold text-slate-900 mt-0.5">{p.contract.jobPost.title}</h2>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        {p.contract?.contractNumber ?? ''}
+                      </span>
+                      <h2 className="text-sm font-bold text-slate-900 mt-0.5">
+                        {p.contract?.jobPost?.title ?? '현장 근무 급여'}
+                      </h2>
                     </div>
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${
                         p.status === PaymentStatus.CONFIRMED
                           ? 'bg-emerald-50 text-emerald-700'
                           : p.status === PaymentStatus.DISPUTED
                             ? 'bg-red-50 text-red-700'
-                            : 'bg-amber-50 text-amber-700'
+                            : p.status === PaymentStatus.CONFIRM_PENDING
+                              ? 'bg-blue-50 text-blue-700'
+                              : 'bg-amber-50 text-amber-700'
                       }`}
                     >
-                      {p.status}
+                      {p.status === PaymentStatus.CONFIRMED
+                        ? '수령완료'
+                        : p.status === PaymentStatus.DISPUTED
+                          ? '이의제기'
+                          : p.status === PaymentStatus.CONFIRM_PENDING
+                            ? '수령확인대기'
+                            : '지급대기'}
                     </span>
                   </div>
 
                   <div className="text-xs text-slate-600 space-y-0.5">
                     <p className="text-base font-extrabold text-slate-900">
-                      {p.amount.toLocaleString()}원 <span className="text-xs font-normal">({p.payMethod})</span>
+                      {Number(p.amount ?? 0).toLocaleString()}원{' '}
+                      <span className="text-xs font-normal">({p.payMethod ?? '계좌이체'})</span>
                     </p>
                     <p>
-                      지급인(구인자): {p.payer.name} · 수령인(구직자): {p.payee.name}
+                      지급인(구인자): {p.payer?.name ?? '-'} · 수령인(구직자): {p.payee?.name ?? '-'}
                     </p>
                     {p.memo && <p className="text-slate-500">메모: {p.memo}</p>}
                   </div>
