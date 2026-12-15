@@ -3,20 +3,20 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'RPM — 일용직 직거래 구인·구직 플랫폼',
-  description: '위치 기반 일용직 직거래 매칭 · 전자근로계약 · 안전 정산 플랫폼 RPM',
+  title: '공수래 — 일손과 일자리가 찾아오는 직거래 플랫폼',
+  description: '공수래(工手來) — 위치 기반 일용직 직거래 매칭 · 전자근로계약 · 안전 정산 플랫폼',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'RPM',
+    title: '공수래',
   },
   icons: {
     icon: [
-      { url: '/icon-192.png?v=2', sizes: '192x192', type: 'image/png' },
-      { url: '/icon-512.png?v=2', sizes: '512x512', type: 'image/png' },
+      { url: '/icon-192.png?v=3', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png?v=3', sizes: '512x512', type: 'image/png' },
     ],
-    apple: '/icon-192.png?v=2',
+    apple: '/icon-192.png?v=3',
   },
 };
 

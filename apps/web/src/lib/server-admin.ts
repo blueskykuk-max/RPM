@@ -41,7 +41,7 @@ export function getSeedAdminCredentials() {
     id: 'admin-super-001',
     email: (process.env.SEED_ADMIN_EMAIL || 'admin@rpm.local').trim().toLowerCase(),
     password: process.env.SEED_ADMIN_PASSWORD || 'Admin1234!',
-    name: 'RPM 슈퍼관리자',
+    name: '공수래 슈퍼관리자',
     role: 'SUPER_ADMIN' as const,
   };
 }

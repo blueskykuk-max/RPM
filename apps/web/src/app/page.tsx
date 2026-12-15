@@ -51,7 +51,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <MobileShell headerTitle="RPM">
+    <MobileShell headerTitle="공수래">
       <div className="p-5 space-y-6">
         {/* Flagship Dark Obsidian Hero Card */}
         <section className="rpm-hero-dark rounded-[26px] p-6 text-white relative overflow-hidden">
@@ -67,7 +67,7 @@ export default function HomePage() {
             <div className="rounded-2xl overflow-hidden border border-white/15 shadow-lg bg-slate-950/40">
               <img
                 src="/images/hero-magnet-match.jpg"
-                alt="사장님과 일꾼이 자석처럼 딱 붙는 RPM 직거래 매칭"
+                alt="사장님과 일꾼이 찾아오는 공수래 직거래 매칭"
                 className="w-full h-40 object-cover object-center"
               />
             </div>

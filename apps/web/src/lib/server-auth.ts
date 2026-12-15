@@ -202,7 +202,7 @@ export function getAuthenticatedUser(req: NextRequest): StoredVercelUser | null 
   return {
     id: payload.sub,
     phoneNumber: payload.phoneNumber,
-    name: payload.name ?? 'RPM 회원',
+    name: payload.name ?? '공수래 회원',
     passwordHash: null,
     status: 'ACTIVE',
     activeRole: payload.activeRole ?? UserRole.WORKER,

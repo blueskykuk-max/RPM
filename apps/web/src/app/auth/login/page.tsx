@@ -330,8 +330,8 @@ export default function LoginPage() {
         {/* Editorial Brand Welcome */}
         <div className="pt-2 flex items-center gap-3.5">
           <img
-            src="/icon-192.png?v=2"
-            alt="RPM 구인·구직 매칭 아이콘"
+            src="/icon-192.png?v=3"
+            alt="공수래 앱 아이콘"
             className="w-14 h-14 rounded-2xl object-cover shadow-lg shadow-indigo-900/20 ring-1 ring-slate-200/80 shrink-0"
           />
           <div className="space-y-1">

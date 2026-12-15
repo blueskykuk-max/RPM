@@ -173,7 +173,7 @@ export default function RegisterPage() {
     <MobileShell headerTitle="회원가입">
       <form onSubmit={handleSubmit} className="p-5 space-y-5">
         <div className="space-y-1 px-0.5">
-          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">RPM 시작하기</h1>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">공수래 시작하기</h1>
           <p className="text-xs text-slate-500">
             안전한 직거래를 위해 휴대폰 본인인증 후 가입을 진행합니다.
           </p>

@@ -115,16 +115,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <aside className="fixed inset-y-0 left-0 z-40 w-64 md:static md:z-auto bg-[#0B1120] text-slate-200 flex flex-col shrink-0 border-r border-slate-800/80 shadow-2xl md:shadow-none">
           <div className="h-16 md:h-18 px-5 flex items-center justify-between border-b border-slate-800/80">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white font-black text-xs flex items-center justify-center shadow-lg shadow-indigo-900/50 shrink-0">
-                RPM
-              </div>
+              <img
+                src="/icon-192.png?v=3"
+                alt="공수래 아이콘"
+                className="w-9 h-9 rounded-xl object-cover shadow-lg shadow-indigo-900/50 shrink-0"
+              />
               <div className="min-w-0">
                 <Link
                   href="/admin"
                   onClick={handleMobileNavClick}
                   className="font-bold text-base tracking-tight text-white block leading-tight truncate"
                 >
-                  RPM Console
+                  공수래 Console
                 </Link>
                 <span className="text-[10px] font-semibold tracking-wider uppercase text-indigo-400">
                   Operations Suite
@@ -193,7 +195,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </button>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
-                RPM 운영 관리자 콘솔
+                공수래 운영 관리자 콘솔
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block truncate">
                 실시간 거래·계약·신고 통합 관제 시스템

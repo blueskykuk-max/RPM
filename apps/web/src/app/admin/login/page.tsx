@@ -44,7 +44,7 @@ export default function AdminLoginPage() {
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-900 to-blue-700 text-white flex items-center justify-center mx-auto shadow-lg shadow-indigo-900/25">
             <Shield className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">RPM 관리자 로그인</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">공수래 관리자 로그인</h1>
           <p className="text-xs text-slate-500">
             운영 권한이 부여된 관리자 계정으로 안전하게 접속하세요.
           </p>

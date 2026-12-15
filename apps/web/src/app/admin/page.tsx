@@ -57,7 +57,7 @@ export default function AdminDashboardPage() {
       <div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">운영 대시보드</h2>
         <p className="text-sm text-slate-500 mt-1">
-          RPM 플랫폼 실시간 거래 지표 및 관리자 감사 로그 현황입니다.
+          공수래 플랫폼 실시간 거래 지표 및 관리자 감사 로그 현황입니다.
         </p>
       </div>
 

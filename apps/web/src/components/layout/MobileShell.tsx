@@ -40,7 +40,7 @@ const EMPLOYER_TABS = [
 export function MobileShell({
   children,
   activeRole: overrideRole,
-  headerTitle = 'RPM',
+  headerTitle = '공수래',
 }: MobileShellProps) {
   const pathname = usePathname();
   const { activeRole: contextRole } = useAuth();
@@ -56,14 +56,14 @@ export function MobileShell({
           <div className="flex items-center gap-2.5 min-w-0">
             <Link href="/" className="flex items-center gap-2 shrink-0 group">
               <img
-                src="/icon-192.png?v=2"
-                alt="RPM 구인·구직 매칭 앱 아이콘"
+                src="/icon-192.png?v=3"
+                alt="공수래 앱 아이콘"
                 className="w-9 h-9 rounded-xl object-cover shadow-sm ring-1 ring-slate-200/80 group-hover:scale-105 transition-transform"
               />
             </Link>
             <div className="min-w-0">
               <p className="text-[15px] font-bold text-slate-900 tracking-tight truncate">
-                {headerTitle === 'RPM' ? 'Right Person Matching' : headerTitle}
+                {headerTitle === '공수래' || headerTitle === 'RPM' ? '공수래' : headerTitle}
               </p>
             </div>
           </div>
