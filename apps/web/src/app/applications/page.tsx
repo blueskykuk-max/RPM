@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ApplicationStatus, ContractStatus, WageType } from '@rpm/shared';
-import { CalendarCheck2, ClipboardList, FileCheck2, FileSignature } from 'lucide-react';
+import { CalendarCheck2, ChevronRight, ClipboardList, FileCheck2, FileSignature } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { ApiError, apiRequest } from '@/lib/api-client';
 
@@ -173,6 +173,35 @@ export default function ApplicationsPage() {
           <h1 className="text-lg font-extrabold text-slate-900 tracking-tight">내 구직 신청 내역</h1>
           <p className="text-[11px] text-slate-500">지원 현황, 작업자 선정 및 전자계약 진행 상태</p>
         </div>
+
+        {/* 전자계약서 · 근무/정산 바로가기 */}
+        <section className="grid grid-cols-2 gap-3">
+          <Link
+            href="/contracts"
+            className="rpm-card p-4 flex items-center justify-between hover:border-indigo-300 transition-all group"
+          >
+            <div className="space-y-0.5">
+              <p className="text-[13px] font-bold text-slate-900">전자계약서</p>
+              <p className="text-[11px] text-slate-500">서명 및 PDF 확인</p>
+            </div>
+            <div className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
+              <ChevronRight className="w-4 h-4" />
+            </div>
+          </Link>
+
+          <Link
+            href="/work"
+            className="rpm-card p-4 flex items-center justify-between hover:border-slate-300 transition-all group"
+          >
+            <div className="space-y-0.5">
+              <p className="text-[13px] font-bold text-slate-900">근무 · 정산</p>
+              <p className="text-[11px] text-slate-500">완료 및 급여 확인</p>
+            </div>
+            <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
+              <ChevronRight className="w-4 h-4" />
+            </div>
+          </Link>
+        </section>
 
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {FILTER_TABS.map((tab) => (

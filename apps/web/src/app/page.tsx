@@ -17,11 +17,8 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
-  FileSignature,
   MapPin,
-  ShieldCheck,
   Sparkles,
-  Wallet,
 } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
@@ -437,63 +434,6 @@ export default function HomePage() {
               )}
             </div>
           </div>
-        </section>
-
-        {/* Core Trust Pillars */}
-        <section className="grid grid-cols-3 gap-2.5">
-          {[
-            { icon: ShieldCheck, label: '본인인증', sub: '100% 실명 거래', color: 'text-indigo-600 bg-indigo-50' },
-            { icon: FileSignature, label: '전자계약', sub: 'SHA-256 PDF', color: 'text-emerald-600 bg-emerald-50' },
-            { icon: Wallet, label: '최저임금', sub: '2026 기준 준수', color: 'text-amber-600 bg-amber-50' },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div key={item.label} className="rpm-card p-3.5 text-center space-y-1.5">
-                <div className={`w-9 h-9 rounded-xl mx-auto flex items-center justify-center ${item.color}`}>
-                  <Icon className="w-4 h-4" />
-                </div>
-                <p className="text-xs font-bold text-slate-900">{item.label}</p>
-                <p className="text-[10px] text-slate-500">{item.sub}</p>
-              </div>
-            );
-          })}
-        </section>
-
-        {/* Quick Actions */}
-        <section className="grid grid-cols-2 gap-3">
-          <Link
-            href={user ? '/contracts' : '/auth/register'}
-            className="rpm-card p-4 flex items-center justify-between hover:border-indigo-300 transition-all group"
-          >
-            <div className="space-y-0.5">
-              <p className="text-[13px] font-bold text-slate-900">
-                {user ? '전자계약서' : '빠른 회원가입'}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {user ? '서명 및 PDF 확인' : '휴대폰 1분 인증'}
-              </p>
-            </div>
-            <div className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
-              <ChevronRight className="w-4 h-4" />
-            </div>
-          </Link>
-
-          <Link
-            href={user ? '/work' : '/admin'}
-            className="rpm-card p-4 flex items-center justify-between hover:border-slate-300 transition-all group"
-          >
-            <div className="space-y-0.5">
-              <p className="text-[13px] font-bold text-slate-900">
-                {user ? '근무 · 정산' : '관리자 콘솔'}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {user ? '완료 및 급여 확인' : '운영 관제 웹'}
-              </p>
-            </div>
-            <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
-              <ChevronRight className="w-4 h-4" />
-            </div>
-          </Link>
         </section>
 
         {/* Live Nearby Jobs Showcase */}
