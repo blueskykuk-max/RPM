@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ApplicationStatus, JobPostStatus, WageType } from '@rpm/shared';
-import { Calendar, CheckCircle2, Clock, FileSignature, MapPin, MessageCircle, Users, XCircle } from 'lucide-react';
+import { ApplicationStatus, ContractStatus, JobPostStatus, WageType } from '@rpm/shared';
+import { Calendar, CalendarCheck2, CheckCircle2, Clock, FileCheck2, FileSignature, MapPin, MessageCircle, Users, XCircle } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api-client';
@@ -42,6 +42,7 @@ interface ApplicantItem {
   status: ApplicationStatus;
   message: string | null;
   createdAt: string;
+  contract?: { id: string; status: ContractStatus } | null;
   worker: {
     id: string;
     name: string;
@@ -54,6 +55,52 @@ interface ApplicantItem {
       completedCount: number;
     } | null;
   };
+}
+
+interface WorkerMyApp {
+  id: string;
+  status: ApplicationStatus;
+  displayStatus?: string;
+  contract?: {
+    id: string;
+    status: ContractStatus;
+    contractNumber: string;
+    currentVersion: number;
+  } | null;
+  jobPost: { id: string };
+}
+
+function getKoreanAppStatus(
+  status: ApplicationStatus,
+  contractStatus?: ContractStatus | null,
+): { label: string; cls: string } {
+  if (status !== ApplicationStatus.CANCELED && status !== ApplicationStatus.REJECTED) {
+    if (contractStatus === ContractStatus.SIGNED || status === ApplicationStatus.CONTRACTED) {
+      return { label: '계약체결', cls: 'bg-emerald-600 text-white' };
+    }
+    if (contractStatus === ContractStatus.REJECTED) {
+      return { label: '계약요청(수정요청)', cls: 'bg-amber-50 text-amber-700 border border-amber-200' };
+    }
+    if (
+      contractStatus === ContractStatus.SENT ||
+      contractStatus === ContractStatus.DRAFT ||
+      contractStatus === ContractStatus.AMENDED
+    ) {
+      return { label: '계약요청', cls: 'bg-blue-50 text-blue-700 border border-blue-200' };
+    }
+  }
+  switch (status) {
+    case ApplicationStatus.SELECTED:
+      return { label: '선정됨', cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' };
+    case ApplicationStatus.APPLIED:
+      return { label: '지원완료', cls: 'bg-slate-100 text-slate-700' };
+    case ApplicationStatus.REJECTED:
+      return { label: '미선정', cls: 'bg-rose-50 text-rose-600' };
+    case ApplicationStatus.CANCELED:
+      return { label: '취소', cls: 'bg-slate-100 text-slate-400' };
+    default:
+      return { label: '지원완료', cls: 'bg-slate-100 text-slate-700' };
+  }
 }
 
 const WAGE_LABELS: Record<WageType, string> = {
@@ -70,6 +117,7 @@ export default function JobDetailPage() {
 
   const [job, setJob] = useState<JobDetail | null>(null);
   const [applicants, setApplicants] = useState<ApplicantItem[]>([]);
+  const [myApplication, setMyApplication] = useState<WorkerMyApp | null>(null);
   const [message, setMessage] = useState('');
   const [confirmSelectApp, setConfirmSelectApp] = useState<ApplicantItem | null>(null);
 
@@ -93,6 +141,22 @@ export default function JobDetailPage() {
           auth: 'user',
         });
         setApplicants(list);
+        setMyApplication(null);
+      } else if (user) {
+        try {
+          const myApps = await apiRequest<WorkerMyApp[]>('/applications/me', {
+            method: 'GET',
+            auth: 'user',
+          });
+          const activeApp =
+            myApps.find((a) => a.jobPost.id === jobId && a.status !== ApplicationStatus.CANCELED) ??
+            null;
+          setMyApplication(activeApp);
+        } catch {
+          setMyApplication(null);
+        }
+      } else {
+        setMyApplication(null);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '공고 정보를 불러오지 못했습니다.');
@@ -233,7 +297,7 @@ export default function JobDetailPage() {
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {job.status}
+                  {job.status === JobPostStatus.OPEN ? '모집중' : '모집마감'}
                 </span>
               </div>
               <h1 className="text-lg font-bold text-slate-900">{job.title}</h1>
@@ -297,9 +361,14 @@ export default function JobDetailPage() {
                             <p className="text-sm font-bold text-slate-900">{app.worker.name}</p>
                             <p className="text-[11px] text-slate-500">{app.worker.phoneNumber}</p>
                           </div>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                            {app.status}
-                          </span>
+                          {(() => {
+                            const badge = getKoreanAppStatus(app.status, app.contract?.status);
+                            return (
+                              <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                            );
+                          })()}
                         </div>
                         {app.message && (
                           <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg">{app.message}</p>
@@ -330,7 +399,8 @@ export default function JobDetailPage() {
                             </button>
                           </div>
                         )}
-                        {app.status === ApplicationStatus.SELECTED && (
+                        {(app.status === ApplicationStatus.SELECTED ||
+                          app.status === ApplicationStatus.CONTRACTED) && (
                           <div className="grid grid-cols-2 gap-2 pt-1.5">
                             <button
                               type="button"
@@ -340,14 +410,23 @@ export default function JobDetailPage() {
                             >
                               <MessageCircle className="w-3.5 h-3.5" /> 1:1 채팅하기
                             </button>
-                            <button
-                              type="button"
-                              disabled={submitting}
-                              onClick={() => handleCreateContract(app)}
-                              className="h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <FileSignature className="w-3.5 h-3.5" /> 전자근로계약서
-                            </button>
+                            {app.contract ? (
+                              <Link
+                                href={`/contracts/${app.contract.id}`}
+                                className="h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <FileCheck2 className="w-3.5 h-3.5" /> 전자계약서 보기
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => handleCreateContract(app)}
+                                className="h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <FileSignature className="w-3.5 h-3.5" /> 전자근로계약서
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -367,28 +446,111 @@ export default function JobDetailPage() {
                   <MessageCircle className="w-4 h-4" /> 구인자에게 채팅으로 문의하기
                 </button>
 
-                <form onSubmit={handleApply} className="space-y-3">
-                  <h2 className="text-sm font-bold text-slate-900">구직 신청하기</h2>
-                  <textarea
-                    rows={3}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="구인자에게 전달할 한마디(경력, 가능 사항 등)를 입력해 주세요."
-                    disabled={job.status !== JobPostStatus.OPEN}
-                    className="w-full p-3 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={submitting || job.status !== JobPostStatus.OPEN}
-                    className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:bg-slate-300"
-                  >
-                    {job.status !== JobPostStatus.OPEN
-                      ? '모집이 마감된 일자리입니다'
-                      : submitting
-                        ? '지원 처리 중...'
-                        : '이 일자리에 지원하기'}
-                  </button>
-                </form>
+                {myApplication ? (
+                  <section className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-bold text-slate-900">내 구직 진행 상태</h2>
+                      {(() => {
+                        const badge = getKoreanAppStatus(
+                          myApplication.status,
+                          myApplication.contract?.status,
+                        );
+                        return (
+                          <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        );
+                      })()}
+                    </div>
+
+                    {myApplication.contract?.status === ContractStatus.SENT ? (
+                      <div className="space-y-2.5">
+                        <p className="text-xs text-blue-700 leading-relaxed">
+                          구인자가 서명한 전자근로계약서가 도착했습니다. 계약 조건을 검토하고 전자서명을 진행해 주세요.
+                        </p>
+                        <Link
+                          href={`/contracts/${myApplication.contract.id}`}
+                          className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <FileSignature className="w-4 h-4" /> 전자계약서 검토 및 서명하기
+                        </Link>
+                      </div>
+                    ) : myApplication.contract?.status === ContractStatus.SIGNED ? (
+                      <div className="space-y-2.5">
+                        <p className="text-xs text-emerald-700 leading-relaxed">
+                          양측 전자서명이 완료되어 근로계약이 체결되었습니다.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Link
+                            href={`/contracts/${myApplication.contract.id}`}
+                            className="h-10 rounded-xl border border-emerald-200 bg-white text-emerald-700 text-xs font-bold flex items-center justify-center gap-1"
+                          >
+                            <FileCheck2 className="w-3.5 h-3.5" /> 체결 계약서 보기
+                          </Link>
+                          <Link
+                            href="/work"
+                            className="h-10 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1"
+                          >
+                            <CalendarCheck2 className="w-3.5 h-3.5" /> 근무 일정 확인
+                          </Link>
+                        </div>
+                      </div>
+                    ) : myApplication.contract?.status === ContractStatus.REJECTED ? (
+                      <div className="space-y-2">
+                        <p className="text-xs text-amber-700 leading-relaxed">
+                          전자계약서에 대한 수정 요청(거절)이 전달되었습니다. 구인자의 재발송을 기다려 주세요.
+                        </p>
+                        <Link
+                          href={`/contracts/${myApplication.contract.id}`}
+                          className="w-full h-10 rounded-xl border border-amber-200 bg-white text-amber-700 text-xs font-bold flex items-center justify-center gap-1"
+                        >
+                          계약서 상세 확인
+                        </Link>
+                      </div>
+                    ) : myApplication.status === ApplicationStatus.SELECTED ? (
+                      <p className="text-xs text-emerald-700 leading-relaxed">
+                        축하합니다! 작업자로 선정되었습니다. 구인자가 전자근로계약서를 발송하면 여기와 구직내역에서 바로 검토·서명할 수 있습니다.
+                      </p>
+                    ) : myApplication.status === ApplicationStatus.REJECTED ? (
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        아쉽게도 이번 공고에는 선정되지 않았습니다.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        이미 지원이 완료된 일자리입니다. 구인자의 선정 결과를 기다려 주세요.
+                      </p>
+                    )}
+
+                    <div className="pt-1 text-right">
+                      <Link href="/applications" className="text-xs font-semibold text-blue-600 hover:underline">
+                        내 구직 신청 내역으로 이동 →
+                      </Link>
+                    </div>
+                  </section>
+                ) : (
+                  <form onSubmit={handleApply} className="space-y-3">
+                    <h2 className="text-sm font-bold text-slate-900">구직 신청하기</h2>
+                    <textarea
+                      rows={3}
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      placeholder="구인자에게 전달할 한마디(경력, 가능 사항 등)를 입력해 주세요."
+                      disabled={job.status !== JobPostStatus.OPEN}
+                      className="w-full p-3 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting || job.status !== JobPostStatus.OPEN}
+                      className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:bg-slate-300"
+                    >
+                      {job.status !== JobPostStatus.OPEN
+                        ? '모집이 마감된 일자리입니다'
+                        : submitting
+                          ? '지원 처리 중...'
+                          : '이 일자리에 지원하기'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 

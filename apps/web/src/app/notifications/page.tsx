@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import Link from 'next/link';
+import { Bell, CheckCheck, ChevronRight } from 'lucide-react';
 import { MobileShell } from '@/components/layout/MobileShell';
 import { apiRequest } from '@/lib/api-client';
 
@@ -10,8 +11,23 @@ interface NotificationItem {
   type: string;
   title: string;
   body: string;
+  referenceId?: string | null;
   isRead: boolean;
   createdAt: string;
+}
+
+function getNotificationHref(n: NotificationItem): { href: string; cta: string } | null {
+  if (!n.referenceId) return null;
+  if (n.type === 'CONTRACT_SENT') {
+    return { href: `/contracts/${n.referenceId}`, cta: '전자계약서 검토 및 서명하기' };
+  }
+  if (n.type === 'CONTRACT_SIGNED' || n.type === 'CONTRACT_REJECTED') {
+    return { href: `/contracts/${n.referenceId}`, cta: '전자계약서 확인하기' };
+  }
+  if (n.type === 'APPLICATION_SELECTED') {
+    return { href: `/jobs/${n.referenceId}`, cta: '공고 및 진행상태 확인' };
+  }
+  return null;
 }
 
 interface NotificationSettings {
@@ -108,22 +124,36 @@ export default function NotificationsPage() {
           {items.length === 0 ? (
             <p className="py-10 text-center text-xs text-slate-400">수신된 알림이 없습니다.</p>
           ) : (
-            items.map((n) => (
-              <div
-                key={n.id}
-                className={`p-3.5 rounded-xl border text-xs space-y-1 ${
-                  n.isRead ? 'border-slate-200 bg-white' : 'border-blue-200 bg-blue-50/40'
-                }`}
-              >
-                <div className="flex justify-between">
-                  <span className="font-bold text-slate-900">{n.title}</span>
-                  <span className="text-[10px] text-slate-400">
-                    {new Date(n.createdAt).toLocaleDateString('ko-KR')}
-                  </span>
+            items.map((n) => {
+              const target = getNotificationHref(n);
+              const card = (
+                <div
+                  className={`p-3.5 rounded-xl border text-xs space-y-1.5 transition-colors ${
+                    n.isRead ? 'border-slate-200 bg-white' : 'border-blue-200 bg-blue-50/40'
+                  } ${target ? 'hover:border-blue-400' : ''}`}
+                >
+                  <div className="flex justify-between gap-2">
+                    <span className="font-bold text-slate-900">{n.title}</span>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      {new Date(n.createdAt).toLocaleDateString('ko-KR')}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">{n.body}</p>
+                  {target && (
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-blue-600 pt-0.5">
+                      {target.cta} <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  )}
                 </div>
-                <p className="text-slate-600">{n.body}</p>
-              </div>
-            ))
+              );
+              return target ? (
+                <Link key={n.id} href={target.href} className="block">
+                  {card}
+                </Link>
+              ) : (
+                <div key={n.id}>{card}</div>
+              );
+            })
           )}
         </section>
       </div>

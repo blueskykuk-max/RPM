@@ -523,22 +523,60 @@ export async function dbCreateApplication(params: {
 export async function dbListApplicationsByWorker(workerId: string, statusFilter?: string) {
   await ensureCloudSchema();
   const res = await getPool().query(
-    `SELECT a.*, j.title, j.work_date, j.start_time, j.end_time, j.wage_type, j.wage_amount, j.category_id, j.address
+    `SELECT a.*, j.title, j.work_date, j.start_time, j.end_time, j.wage_type, j.wage_amount,
+            j.category_id, j.address, j.employer_id, j.employer_name,
+            c.id AS contract_id, c.status AS contract_status,
+            c.contract_number AS contract_number, c.current_version AS contract_version
      FROM rpm_cloud_applications a
      INNER JOIN rpm_cloud_jobs j ON j.id = a.job_post_id
-     WHERE a.worker_id = $1 AND ($2::text IS NULL OR a.status = $2)
+     LEFT JOIN LATERAL (
+       SELECT id, status, contract_number, current_version
+       FROM rpm_cloud_contracts
+       WHERE job_post_id = a.job_post_id AND worker_id = a.worker_id
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) c ON TRUE
+     WHERE a.worker_id = $1
      ORDER BY a.created_at DESC`,
-    [workerId, statusFilter || null],
+    [workerId],
   );
-  return res.rows.map((r) => {
+  const mapped = res.rows.map((r) => {
     const cat = findVercelCategory(String(r.category_id));
+    const appStatus = String(r.status) as ApplicationStatus;
+    const contractStatus = r.contract_status ? (String(r.contract_status) as ContractStatus) : null;
+
+    let displayStatus: string = appStatus;
+    if (appStatus !== ApplicationStatus.CANCELED && appStatus !== ApplicationStatus.REJECTED) {
+      if (contractStatus === ContractStatus.SIGNED || appStatus === ApplicationStatus.CONTRACTED) {
+        displayStatus = 'CONTRACT_SIGNED';
+      } else if (
+        contractStatus === ContractStatus.SENT ||
+        contractStatus === ContractStatus.DRAFT ||
+        contractStatus === ContractStatus.AMENDED ||
+        contractStatus === ContractStatus.REJECTED
+      ) {
+        displayStatus = 'CONTRACT_REQUESTED';
+      }
+    }
+
     return {
       id: String(r.id),
-      status: String(r.status) as ApplicationStatus,
+      status: appStatus,
+      displayStatus,
       message: r.message ? String(r.message) : null,
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      contract: r.contract_id
+        ? {
+            id: String(r.contract_id),
+            status: contractStatus!,
+            contractNumber: String(r.contract_number ?? ''),
+            currentVersion: Number(r.contract_version ?? 1),
+          }
+        : null,
       jobPost: {
         id: String(r.job_post_id),
+        employerId: String(r.employer_id),
+        employerName: String(r.employer_name),
         title: String(r.title),
         workDate: String(r.work_date),
         startTime: String(r.start_time),
@@ -550,12 +588,33 @@ export async function dbListApplicationsByWorker(workerId: string, statusFilter?
       },
     };
   });
+
+  if (!statusFilter) return mapped;
+  return mapped.filter((item) => {
+    if (statusFilter === 'CONTRACT_REQUESTED' || statusFilter === 'CONTRACT_SIGNED') {
+      return item.displayStatus === statusFilter;
+    }
+    if (statusFilter === ApplicationStatus.SELECTED) {
+      return item.displayStatus === ApplicationStatus.SELECTED;
+    }
+    return item.status === statusFilter;
+  });
 }
 
 export async function dbListApplicationsByJob(jobId: string) {
   await ensureCloudSchema();
   const res = await getPool().query(
-    `SELECT * FROM rpm_cloud_applications WHERE job_post_id = $1 ORDER BY created_at DESC`,
+    `SELECT a.*, c.id AS contract_id, c.status AS contract_status
+     FROM rpm_cloud_applications a
+     LEFT JOIN LATERAL (
+       SELECT id, status
+       FROM rpm_cloud_contracts
+       WHERE job_post_id = a.job_post_id AND worker_id = a.worker_id
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) c ON TRUE
+     WHERE a.job_post_id = $1
+     ORDER BY a.created_at DESC`,
     [jobId],
   );
   return res.rows.map((r) => ({
@@ -563,6 +622,12 @@ export async function dbListApplicationsByJob(jobId: string) {
     status: String(r.status) as ApplicationStatus,
     message: r.message ? String(r.message) : null,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    contract: r.contract_id
+      ? {
+          id: String(r.contract_id),
+          status: String(r.contract_status) as ContractStatus,
+        }
+      : null,
     worker: {
       id: String(r.worker_id),
       name: String(r.worker_name),
@@ -1016,6 +1081,16 @@ export async function dbSignContract(contractId: string, userId: string) {
     signedAt: string;
   }>;
 
+  if (signerRole === 'WORKER' && !sigs.some((s) => s.signerRole === 'EMPLOYER')) {
+    sigs.push({
+      id: randomUUID(),
+      version: Number(r.current_version ?? 1),
+      signerRole: 'EMPLOYER',
+      contentHash: String(r.content_hash),
+      signedAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    });
+  }
+
   if (!sigs.some((s) => s.signerRole === signerRole)) {
     sigs.push({
       id: randomUUID(),
@@ -1037,8 +1112,12 @@ export async function dbSignContract(contractId: string, userId: string) {
     [contractId, JSON.stringify(sigs), nextStatus, bothSigned],
   );
 
-  // Auto-create work record & payment once signed + notify both parties
+  // Auto-create work record & payment once signed + sync application status + notify employer
   if (bothSigned) {
+    await getPool().query(
+      `UPDATE rpm_cloud_applications SET status = $3 WHERE job_post_id = $1 AND worker_id = $2 AND status != 'CANCELED'`,
+      [String(r.job_post_id), String(r.worker_id), ApplicationStatus.CONTRACTED],
+    );
     const cj = (r.content_json as Record<string, unknown>) ?? {};
     await dbCreateNotification({
       userId: String(r.employer_id),

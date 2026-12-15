@@ -67,15 +67,23 @@ export default function ContractsListPage() {
                     {c.contractNumber} (v{c.currentVersion})
                   </span>
                   <span
-                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                    className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
                       c.status === ContractStatus.SIGNED
-                        ? 'bg-emerald-50 text-emerald-700'
+                        ? 'bg-emerald-600 text-white'
                         : c.status === ContractStatus.SENT
                           ? 'bg-blue-50 text-blue-700'
-                          : 'bg-slate-100 text-slate-600'
+                          : c.status === ContractStatus.REJECTED
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    {c.status}
+                    {c.status === ContractStatus.SIGNED
+                      ? '계약체결'
+                      : c.status === ContractStatus.SENT
+                        ? '계약요청(서명대기)'
+                        : c.status === ContractStatus.REJECTED
+                          ? '수정요청(거절)'
+                          : '작성중'}
                   </span>
                 </div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
