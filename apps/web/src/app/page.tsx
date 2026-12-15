@@ -105,17 +105,63 @@ const TONE_BADGE_CLASS: Record<TodoItem['tone'], string> = {
 export default function HomePage() {
   const { user, activeRole } = useAuth();
   const [nearbyJobs, setNearbyJobs] = useState<PreviewJob[]>([]);
+  const [radiusKm, setRadiusKm] = useState<number>(10);
+  const [locationLabel, setLocationLabel] = useState<string>('위치 확인 중...');
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [loadingTodos, setLoadingTodos] = useState(false);
 
+  // 1) 설정된 반경 로드 (지도 선택 반경 > 프로필 설정 반경 > 기본 10km)
   useEffect(() => {
+    let savedLocal: number | null = null;
+    if (typeof window !== 'undefined') {
+      const raw = window.localStorage.getItem('gongsoorae_radius_km');
+      if (raw && Number(raw) > 0) {
+        savedLocal = Number(raw);
+        setRadiusKm(savedLocal);
+      }
+    }
+    if (user && !savedLocal) {
+      apiRequest<{ radiusKm?: number }>('/workers/me', { method: 'GET', auth: 'user' })
+        .then((profile) => {
+          if (profile?.radiusKm && profile.radiusKm > 0) {
+            setRadiusKm(profile.radiusKm);
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, [user]);
+
+  // 2) 현재 위치(GPS) 확인 (구직자/구인자 공통)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setCoords({ latitude: 37.4979, longitude: 127.0276 });
+      setLocationLabel('기본 위치(강남역)');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        setLocationLabel('현재 위치');
+      },
+      () => {
+        setCoords({ latitude: 37.4979, longitude: 127.0276 });
+        setLocationLabel('기본 위치(강남역)');
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 },
+    );
+  }, []);
+
+  // 3) 현재 위치 + 설정 반경 기준으로 모집 중인 주변 일자리 조회
+  useEffect(() => {
+    if (!coords) return;
     apiRequest<{ items: PreviewJob[] }>(
-      '/jobs/nearby?latitude=37.4979&longitude=127.0276&radius=15&size=4',
+      `/jobs/nearby?latitude=${coords.latitude}&longitude=${coords.longitude}&radius=${radiusKm}&size=6`,
       { method: 'GET', auth: 'none' },
     )
-      .then((res) => setNearbyJobs(res.items))
+      .then((res) => setNearbyJobs(res.items ?? []))
       .catch(() => undefined);
-  }, []);
+  }, [coords, radiusKm]);
 
   useEffect(() => {
     if (!user) {
@@ -443,10 +489,12 @@ export default function HomePage() {
               <h2 className="text-[15px] font-extrabold text-slate-900 tracking-tight">
                 지금 모집 중인 주변 일자리
               </h2>
-              <p className="text-[11px] text-slate-500">실시간 위치 기반 추천</p>
+              <p className="text-[11px] text-slate-500">
+                {locationLabel} 기준 반경 {radiusKm}km 이내
+              </p>
             </div>
             <Link
-              href="/map"
+              href="/jobs"
               className="text-xs font-bold text-indigo-600 flex items-center gap-0.5 hover:underline"
             >
               전체보기 <ChevronRight className="w-3.5 h-3.5" />
@@ -456,7 +504,15 @@ export default function HomePage() {
           {nearbyJobs.length === 0 ? (
             <div className="rpm-card p-6 text-center space-y-2">
               <Briefcase className="w-7 h-7 text-slate-300 mx-auto" />
-              <p className="text-xs text-slate-500">지도에서 원하는 지역의 일자리를 검색해 보세요.</p>
+              <p className="text-xs text-slate-500">
+                현재 반경({radiusKm}km) 내 모집 중인 일자리가 없습니다.
+              </p>
+              <Link
+                href="/jobs"
+                className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:underline"
+              >
+                전체 구인 목록 보기 <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
           ) : (
             <div className="space-y-2.5">

@@ -141,6 +141,9 @@ export default function WorkerProfilePage() {
           },
         }),
       });
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('gongsoorae_radius_km', String(Number(radiusKm)));
+      }
       setSavedMsg('구직자 프로필 및 활동 반경이 저장되었습니다.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '프로필 저장에 실패했습니다.');

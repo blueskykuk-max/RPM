@@ -70,7 +70,19 @@ export default function MapSearchPage() {
   const [locating, setLocating] = useState(true);
   const [addressQuery, setAddressQuery] = useState('');
   const [searchingAddress, setSearchingAddress] = useState(false);
-  const [radius, setRadius] = useState(5);
+  const [radius, setRadius] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = Number(window.localStorage.getItem('gongsoorae_radius_km'));
+      if (RADIUS_OPTIONS.includes(saved)) return saved;
+    }
+    return 10;
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('gongsoorae_radius_km', String(radius));
+    }
+  }, [radius]);
   const [categoryId, setCategoryId] = useState('');
   const [beginnerOk, setBeginnerOk] = useState(false);
   const [mealProvided, setMealProvided] = useState(false);
